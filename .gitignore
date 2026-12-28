@@ -1,0 +1,60 @@
+# macOS and local build products
+.DS_Store
+.build/
+__pycache__/
+*.bin.partial
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.app/
+*.dSYM/
+*.xcarchive/
+
+# Private data and local settings
+.local/
+recordings/
+transcripts/
+*.wav
+*.m4a
+*.caf
+*.aiff
+*.flac
+*.mp3
+*.log
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+
+# Downloaded models
+/models/
+*.gguf
+*.safetensors
+*.mlmodelc/
+*.mlpackage/
+*.onnx
+ggml-*.bin
+
+# Local archives, private key stores and editor metadata
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.dmg
+*.pkg
+*.pfx
+*.keychain*
+*.mobileprovision
+*.provisionprofile
+*.sqlite*
+*.db
+.idea/
+.vscode/
+._*
+
+# Personal dictionaries
+custom-vocabulary.json
+test-vocab.json

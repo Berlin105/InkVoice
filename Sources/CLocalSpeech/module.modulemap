@@ -1,0 +1,8 @@
+module CLocalSpeech [system] {
+    header "bridge.h"
+    link "whisper"
+    link "parakeet"
+    link "ggml"
+    link "ggml-base"
+    export *
+}

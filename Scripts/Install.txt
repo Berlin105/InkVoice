@@ -1,0 +1,18 @@
+InkVoice   |   Apple Silicon   |   macOS 27.3 or later
+
+1. Drag InkVoice to Applications. Eject this disk and open InkVoice
+   from Applications. Both speech models are included.
+
+2. This test build is ad hoc signed and has no Apple notarization.
+   If macOS cannot verify the developer, first check the source and
+   checksum. On a managed Mac, follow your organization's policy.
+   If permitted, use System Settings → Privacy & Security → Open Anyway
+   for InkVoice. Stop if macOS reports damage or malware.
+
+3. Follow the microphone and app access prompts. Choose only the apps
+   where you want to dictate. Reopen Permissions… from the quill menu
+   to check access. A changed build may need fresh approval.
+
+4. In a blank TextEdit document, choose Start dictation from the quill
+   menu. Say “The blue bicycle is outside.” Pause for two seconds.
+   Double-tap Right Command to finish.

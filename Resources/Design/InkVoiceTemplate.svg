@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 200 200">
+  <title>InkVoice menu bar quill</title>
+  <g fill="none" stroke-linecap="round">
+    <path d="M119 112 Q138 131 119 150 M147 93 Q183 131 147 169" stroke="#482371" stroke-width="31"/>
+    <path d="M119 112 Q138 131 119 150 M147 93 Q183 131 147 169" stroke="#dbbeff" stroke-width="17"/>
+  </g>
+  <path d="M13 173 L41 113 Q33 36 144 15 Q143 45 122 67 L100 76 L116 77 Q91 115 63 120 L31 186 Z"
+        fill="#dbbeff" stroke="#482371" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M54 111 Q79 67 117 43 Q84 75 65 111 Z" fill="#8656b9"/>
+</svg>

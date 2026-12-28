@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-labelledby="name">
+  <title id="name">InkVoice — the speaking quill, concept C</title>
+  <defs>
+    <linearGradient id="lavender" x1="0" y1="0" x2="0.35" y2="1">
+      <stop stop-color="#F0E9FF"/>
+      <stop offset="1" stop-color="#C8B3F5"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="0.3" y2="1">
+      <stop stop-color="#563583"/>
+      <stop offset="1" stop-color="#2B154F"/>
+    </linearGradient>
+  </defs>
+  <rect id="tile" x="21" y="21" width="214" height="214" rx="49" fill="url(#lavender)" stroke="#BCA7E4" stroke-width="1"/>
+  <path id="quill" fill="url(#ink)" d="M53 202
+    Q62 174 81 149
+    C75 136 77 118 86 103
+    L87 117 Q90 102 99 90
+    C113 70 141 56 169 51
+    Q168 74 157 95 L136 103 L153 102
+    Q146 114 136 122 L115 128 L129 128
+    Q115 141 92 152
+    C101 132 120 102 144 78
+    Q108 105 81 159 L61 198 Z"/>
+  <g id="voice" fill="none" stroke="#43236F" stroke-width="9.5" stroke-linecap="round">
+    <path d="M136 148 Q145 158 136 168"/>
+    <path d="M153 135 Q173 158 153 181"/>
+    <path d="M170 122 Q202 158 170 194"/>
+  </g>
+</svg>
