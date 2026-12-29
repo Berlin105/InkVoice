@@ -137,6 +137,7 @@ final class PreviewPanel {
     // Rounded 15 pt type with open line and letter spacing and a softened white; the heavier
     // look of light text on the translucent purple made the old 16 pt text feel dense.
     private static let bodyFont = rounded(15, .regular)
+    static let typedColor = NSColor(srgbRed: 136/255, green: 243/255, blue: 237/255, alpha: 1)
     private static let bodyColor = NSColor(white: 0.97, alpha: 1)
     private static let bodyAttributes: [NSAttributedString.Key: Any] = {
         let style = NSMutableParagraphStyle()
@@ -168,13 +169,13 @@ final class PreviewPanel {
         microphone.alphaValue = bright ? 1 : 0.65
     }
 
-    func show(_ status: String, _ text: String = "", error: Bool = false, canInsert: Bool = false, sending: Bool = false) {
-        layout(status, text, error: error, canInsert: canInsert, sending: sending)
+    func show(_ status: String, _ text: String = "", error: Bool = false, canInsert: Bool = false, sending: Bool = false, typed: [NSRange] = []) {
+        layout(status, text, error: error, canInsert: canInsert, sending: sending, typed: typed)
         panel.orderFrontRegardless()
         panel.invalidateShadow()
     }
 
-    func layout(_ status: String, _ text: String = "", error: Bool = false, canInsert: Bool = false, sending: Bool = false) {
+    func layout(_ status: String, _ text: String = "", error: Bool = false, canInsert: Bool = false, sending: Bool = false, typed: [NSRange] = []) {
         // While sending, the panel is compact whatever the text length; the top edge stays put.
         let height = sending ? 0 : min(220, max(32, ceil((text as NSString).boundingRect(
             with: NSSize(width: 350, height: CGFloat.greatestFiniteMagnitude),
@@ -231,8 +232,11 @@ final class PreviewPanel {
         scroll.frame = NSRect(x: 13, y: 10, width: size.width - 26, height: height)
         content.frame.size = scroll.contentSize
         var attributes = Self.bodyAttributes
-        attributes[.foregroundColor] = content.textColor
+        attributes[.foregroundColor] = Self.bodyColor
         content.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: attributes))
+        for range in typed {
+            content.textStorage?.addAttribute(.foregroundColor, value: Self.typedColor, range: range)
+        }
         scrollToEnd()
     }
 

@@ -17,6 +17,20 @@ struct Destination {
         let pid: pid_t
         let element: AXUIElement
 
+        // Recheck the original non-secure control with bounded AX calls in the key tap.
+        func acceptsTyping() -> Bool {
+            let app = AXUIElementCreateApplication(pid)
+            guard AXUIElementSetMessagingTimeout(app, 0.025) == .success,
+                  let focused = Destination.attribute(app, kAXFocusedUIElementAttribute),
+                  CFEqual(focused, element) else { return false }
+            let current = focused as! AXUIElement
+            guard AXUIElementSetMessagingTimeout(current, 0.025) == .success else { return false }
+            var subrole: CFTypeRef?
+            let result = AXUIElementCopyAttributeValue(current, kAXSubroleAttribute as CFString, &subrole)
+            return result == .attributeUnsupported || result == .noValue ||
+                (result == .success && subrole as? String != kAXSecureTextFieldSubrole)
+        }
+
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.pid == rhs.pid && CFEqual(lhs.element, rhs.element)
         }
@@ -361,20 +375,26 @@ struct Destination {
         record(.pastePosted)
         let expected = state.inserting(spaced)
         var confirmed = false
-        for _ in 0..<(mode == .webPaste ? 20 : 12) {
-            try? await Task.sleep(for: .milliseconds(50))
+        let deadline = ContinuousClock.now + .seconds(4)
+        var delay = 50
+        while ContinuousClock.now < deadline {
+            do { try await Task.sleep(for: .milliseconds(delay)) } catch { break }
+            delay = min(200, delay + 15)
             guard paste.isCurrent else { break }
             let after = Self.selection(element)
             let count = Self.attribute(element, kAXNumberOfCharactersAttribute) as? Int
-            if mode == .webPaste {
-                if after?.location == expected.caret || (count != nil && count == expected.length)
-                    || FieldText.confirmsPaste(spaced, before: valueBefore, after: draft) {
+            if state.selectedLength > 0 && after?.length != 0 { continue }
+            if mode == .webPaste || Self.chatApps.contains(
+                NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "") {
+                let current = draft
+                if let valueBefore, let current, current != valueBefore,
+                   Self.confirmsGeminiPhrase(spaced, before: valueBefore, after: current) {
                     confirmed = true
                     break
                 }
-                continue
+                // A stale or unrelated visible draft must not authorize Return.
+                if current?.isEmpty == false && valueBefore != nil { continue }
             }
-            if state.selectedLength > 0 && after?.length != 0 { continue }
             guard after?.location == expected.caret || (count != nil && count == expected.length) else { continue }
             let inserted = Self.characters(in: element, at: caret, count: spaced.utf16.count)
             if FieldText.confirmsPaste(spaced, origin: state, caret: after?.location,
@@ -390,6 +410,6 @@ struct Destination {
             return .failed(Diagnostic.restore.rawValue)
         }
         record(skipped ? .clipboardRestoreSkipped : .clipboardRestored)
-        return confirmed || mode == .webPaste ? .inserted(spaced, valueBefore: valueBefore) : .failed(Diagnostic.unconfirmed.rawValue)
+        return confirmed ? .inserted(spaced, valueBefore: valueBefore) : .failed(Diagnostic.unconfirmed.rawValue)
     }
 }

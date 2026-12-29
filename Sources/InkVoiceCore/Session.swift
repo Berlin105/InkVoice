@@ -63,6 +63,9 @@ public struct Session {
         return [flush(), .ended]
     }
 
+    /// Keyboard activity keeps the listening session alive between phrases.
+    public mutating func typed() { if pending.isEmpty { silence = 0 } }
+
     /// Close the current segment now and keep listening.
     public mutating func commit() -> [Event] {
         listening && !pending.isEmpty ? [flush()] : []

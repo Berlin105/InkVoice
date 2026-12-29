@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-/// Only intercept unmodified Return during an opted-in recording.
+/// Return is opt-in. Plain text is handled separately while a phrase is pending.
 enum ListeningAction: Equatable {
     case escape, enter
 
@@ -44,6 +44,8 @@ struct KeyPresses {
 @MainActor
 final class ListeningKeys {
     var onAction: ((ListeningAction, pid_t?, AXUIElement?) -> Void)?
+    var onTyping: ((CGEvent, Int64, pid_t) -> Bool)?
+    private var typingKeys = Set<Int64>()
     var onDisabled: (() -> Void)?
     var interceptsReturn = false
     var awaitingRelease: Bool { presses.awaitingRelease }
@@ -84,7 +86,22 @@ final class ListeningKeys {
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         tap = nil
         source = nil
+        typingKeys.removeAll()
         presses = KeyPresses()
+    }
+
+    static func literal(_ event: CGEvent, code: Int64) -> String? {
+        guard event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskSecondaryFn]).isEmpty
+        else { return nil }
+        if code == 51 { return "" }
+        var units = [UniChar](repeating: 0, count: 16)
+        var count = 0
+        event.keyboardGetUnicodeString(maxStringLength: 16, actualStringLength: &count, unicodeString: &units)
+        guard count > 0, count < 16 else { return nil }
+        let text = String(decoding: units.prefix(count), as: UTF16.self)
+        guard text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0)
+            && !(0xF700...0xF8FF).contains($0.value) }) else { return nil }
+        return text
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
@@ -99,7 +116,16 @@ final class ListeningKeys {
         }
         guard event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else { return false }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
-        guard code == 36 || code == 76 || code == 53 else { return false }
+        if code != 36 && code != 76 && code != 53 {
+            if type == .keyUp { return typingKeys.remove(code) != nil }
+            guard type == .keyDown else { return false }
+            let held = typingKeys.contains(code)
+            guard held || event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
+                  let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                  onTyping?(event, code, pid) == true else { return held }
+            typingKeys.insert(code)
+            return true
+        }
         guard type == .keyDown || type == .keyUp else { return false }
         let app = NSWorkspace.shared.frontmostApplication
         let repeated = event.getIntegerValueField(.keyboardEventAutorepeat) != 0

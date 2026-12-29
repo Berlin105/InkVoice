@@ -108,7 +108,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var inSpeech = false
     private var target: Destination.Field?
     private var lastInsertion: Destination?
-    private var partial = ""
+    private final class Draft {
+        var phrase = MixedPhrase()
+        let field: Destination.Field?
+        var failed = false
+        init(_ field: Destination.Field?) { self.field = field }
+    }
+    private var draft: Draft?
+    private var typingTimer: Task<Void, Never>?
+    private var typingPause = 2.0
     private var lastReading = [Int: String]()
     private var recovery: Recovery { session.recovery }
     private var icons = [NSImage]()
@@ -136,7 +144,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let id: Int
         let pcm: [Float]
         let final: Bool
-        let onset: Destination.Field?
+        let group: Draft
+        let flush: Bool
         let failure: String?
     }
     private var queue = [Job]()
@@ -403,6 +412,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func commitPhrase() {
         guard live, let streamInUse else { return }
         process(streamInUse.commit(), demo: false)
+        sealDraft()
         if session.paused { resumeIfBack() }
     }
 
@@ -653,6 +663,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         submenu.addItem(note)
         enterCaption = caption
         enterParent.submenu = submenu
+        keys.onTyping = { [weak self] event, code, pid in
+            self?.typeIntoDraft(event, code: code, pid: pid) ?? false
+        }
         keys.onAction = { [weak self] action, pid, chromeField in
             guard let self, let active = self.streamInUse else { return }
             if action == .escape {
@@ -900,7 +913,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         cancelReturn()
         clearEvidence()
         lastInsertion = nil
-        partial = ""
+        resetDraft()
         problem = nil
         refresh()
         Task { await run(demo: false) }
@@ -967,7 +980,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastReading.removeAll()
         queue.removeAll()
         finishing = 0
-        partial = ""
+        resetDraft()
         lastPhrase = ""
         lastInsertion = nil
         target = nil
@@ -1109,9 +1122,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if session.phase == .preparing {
             preview.show("Preparing local speech model…")
         } else if busy {
+            let view = draft?.phrase.display
+            let partial = view?.text ?? ""
             let status = keysUnavailable ? "Listening • Return/Escape keys unavailable" :
                 (partial.isEmpty ? "Listening…" : "Transcribing…")
-            preview.show(!live || finishing > 0 ? "Finalizing…" : status, partial, canInsert: live)
+            preview.show(!live || finishing > 0 ? "Finalizing…" : status, partial, canInsert: live, typed: view?.ranges ?? [])
         } else { preview.panel.orderOut(nil) }
     }
 
@@ -1132,6 +1147,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let defaults = UserDefaults.standard
         defaults.register(defaults: ["PauseSeconds": 2.0, "TimeoutSeconds": 60.0])
         let pause = min(5, max(0.5, defaults.double(forKey: "PauseSeconds")))
+        typingPause = pause
         let timeout = min(600, max(5, defaults.double(forKey: "TimeoutSeconds")))
         do {
             try await decoder.load(root.appendingPathComponent("ggml-parakeet-tdt-0.6b-v2-q8_0.bin"))
@@ -1176,6 +1192,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             problem = Diagnostic.engine.rawValue
             stop()
         }
+        sealDraft(demo: demo)
         while decoding { try? await Task.sleep(for: .milliseconds(20)) }
         if demo {
             print("Demo segments:", recovery.segments.count, "Accessibility enabled:", AXIsProcessTrusted())
@@ -1185,7 +1202,49 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func process(_ events: [Session.Event], demo: Bool) {
+    private func resetDraft() {
+        typingTimer?.cancel()
+        typingTimer = nil
+        draft = nil
+    }
+
+    private func typeIntoDraft(_ event: CGEvent, code: Int64, pid: pid_t) -> Bool {
+        guard live, !session.closed, !session.paused, problem == nil,
+              let streamInUse, let draft, let field = draft.field, field.pid == pid,
+              !IsSecureEventInputEnabled(), field.acceptsTyping(),
+              let input = ListeningKeys.literal(event, code: code),
+              draft.phrase.edit(input) else { return false }
+        tracker.cancel()
+        typingTimer?.cancel()
+        typingTimer = Task { [weak self] in
+            guard let self else { return }
+            do { try await Task.sleep(for: .seconds(self.typingPause)) } catch { return }
+            self.sealDraft()
+        }
+        // Split the audio here, keeping the final reading before this typed suffix.
+        let events = streamInUse.commit()
+        streamInUse.typed()
+        Task { @MainActor [weak self] in self?.refresh() }
+        process(events, demo: false, redraw: false)
+        return true
+    }
+
+    // A flush marker shares the decoder queue so it cannot overtake a final reading.
+    private func sealDraft(demo: Bool = false) {
+        guard let draft else { return }
+        resetDraft()
+        queue.append(Job(id: segment, pcm: [], final: true, group: draft, flush: true, failure: nil))
+        startDrain(demo: demo)
+    }
+
+    private func startDrain(demo: Bool) {
+        if !queue.isEmpty && !decoding {
+            decoding = true
+            Task { await drain(demo: demo) }
+        }
+    }
+
+    private func process(_ events: [Session.Event], demo: Bool, redraw: Bool = true) {
         guard !session.cancelled else { return }
         for event in events {
             switch event {
@@ -1194,68 +1253,84 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 segment += 1
                 failureReason = nil
                 target = demo ? nil : Destination.focused(failure: &failureReason)?.field
-                partial = ""
-            case .preview(let pcm):
+                if typingTimer == nil || draft?.field != target { sealDraft(demo: demo) }
+                typingTimer?.cancel()
+                typingTimer = nil
+                if draft == nil { draft = Draft(target) }
+                draft?.phrase.begin(segment)
+            case .preview(let pcm), .finalize(let pcm):
+                guard let draft else { continue }
+                let final: Bool
+                if case .finalize = event { final = true } else { final = false }
                 queue.removeAll { !$0.final }
-                queue.append(Job(id: segment, pcm: pcm, final: false, onset: nil, failure: nil))
-            case .finalize(let pcm):
-                queue.removeAll { !$0.final }
-                queue.append(Job(id: segment, pcm: pcm, final: true, onset: target, failure: failureReason))
-                inSpeech = false
-                finishing += 1
-                target = nil
+                queue.append(Job(id: segment, pcm: pcm, final: final, group: draft, flush: false, failure: failureReason))
+                if final {
+                    inSpeech = false
+                    finishing += 1
+                    target = nil
+                }
             case .ended: stop()
             }
         }
         guard !events.isEmpty else { return }
-        refresh()
-        if !queue.isEmpty && !decoding {
-            decoding = true
-            Task { await drain(demo: demo) }
-        }
+        if redraw { refresh() }
+        startDrain(demo: demo)
     }
 
     private func drain(demo: Bool) async {
         defer { decoding = false; refresh(); finishQuitIfReady() }
         while !queue.isEmpty {
             let job = queue.removeFirst()
+            let group = job.group
+            if job.flush {
+                await flush(group, demo: demo, failure: job.failure)
+                refresh()
+                continue
+            }
             var decoded = try? await decoder.decode(job.pcm)
             guard !session.cancelled else { return }
             if let raw = decoded, ScriptGuard.hasForeignScript(raw) {
                 decoded = ScriptGuard.repair(raw, previous: lastReading[job.id] ?? "")
             }
-            // Align raw readings before the dictionary changes the number of words.
             if !job.final, let decoded, !decoded.isEmpty { lastReading[job.id] = decoded }
             let text = demo ? decoded : decoded.map { dictionary.apply(to: $0) }
             if job.final {
                 finishing -= 1
                 let preview = lastReading.removeValue(forKey: job.id) ?? ""
                 switch FinalReading(text, preview: preview) {
-                case .phrase(let text):
-                    if demo || session.closed {
-                        session.retain(text)
-                    } else {
-                        var reason: String?
-                        let focus = Destination.focused(failure: &reason)
-                        switch Destination.delivery(text, onset: job.onset, focused: focus, session: &session) {
-                        case .insert(let phrase, let destination):
-                            await deliver(phrase, to: destination)
-                        case .hold:
-                            debugLog.record(.holdingForFocus)
-                        case .recover:
-                            recover(text, reason: reason ?? job.failure ?? Diagnostic.manual.rawValue)
-                        }
-                    }
-                case .noise:
-                    debugLog.record(.recognitionEmpty)
+                case .phrase(let text): group.phrase.update(job.id, speech: text)
+                case .noise: debugLog.record(.recognitionEmpty)
                 case .failure(let preview):
-                    recover(demo ? preview : dictionary.apply(to: preview), reason: Diagnostic.recognition.rawValue)
+                    group.failed = true
+                    group.phrase.update(job.id, speech: demo ? preview : dictionary.apply(to: preview))
                 }
-                if job.id == segment { partial = "" }
+                if draft === group, group.phrase.latest == job.id, typingTimer == nil {
+                    resetDraft()
+                    await flush(group, demo: demo, failure: job.failure)
+                }
             } else if let text, !text.isEmpty {
-                if job.id == segment { partial = text }
+                group.phrase.update(job.id, speech: text)
             }
             refresh()
+        }
+    }
+
+    private func flush(_ group: Draft, demo: Bool, failure: String?) async {
+        guard !session.cancelled else { return }
+        let text = group.phrase.display.text
+        if group.failed { recover(text, reason: Diagnostic.recognition.rawValue); return }
+        guard !text.isEmpty else { return }
+        if demo || session.closed { session.retain(text); return }
+        var reason: String?
+        let focus = Destination.focused(failure: &reason)
+        if group.phrase.mixed && focus?.field != group.field {
+            recover(text, reason: Diagnostic.changed.rawValue)
+            return
+        }
+        switch Destination.delivery(text, onset: group.field, focused: focus, session: &session) {
+        case .insert(let phrase, let destination): await deliver(phrase, to: destination)
+        case .hold: debugLog.record(.holdingForFocus)
+        case .recover: recover(text, reason: reason ?? failure ?? Diagnostic.manual.rawValue)
         }
     }
 

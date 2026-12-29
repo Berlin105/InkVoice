@@ -195,6 +195,8 @@ move the caret, switch to another editable field or change apps while
 speaking. Highlight text before or during dictation to replace it. The
 selection in the focused editor when the phrase is ready is the one that
 gets replaced. This also applies if an app moves focus automatically.
+Phrases containing typed text stay tied to their original field. If focus
+changes, InkVoice keeps those phrases for recovery.
 
 InkVoice checks the destination again just before writing. If the field
 or range changes during that last check, the phrase stays available to
@@ -228,15 +230,15 @@ Secure input or an unverifiable cursor can prevent insertion.
 InkVoice checks the cursor or length change and, when available, compares
 the inserted range with the intended phrase. It restores the previous
 clipboard unless you copied something else. Pasting alone never submits text.
-Web editors get up to one second to read the paste. A matching caret,
-length or change in the draft ends the wait early. If the editor does not
-report the change, InkVoice assumes delivery after posting Command-V.
-Check the draft before sending. No transcript log is created. If a native paste is
-unconfirmed, check the composer before pasting manually. Copy on the warning
-copies pending text and closes the warning. InkVoice asks before quitting
-with unsent text and never retries a failed insertion. **Copy last dictation**
-copies the latest session with successful insertions. This text stays in
-memory until the next session inserts text or InkVoice quits.
+InkVoice waits up to four seconds for a slow editor to confirm the paste.
+In chat and web editors, it can also check whether the phrase appears in
+the draft. If the paste is unconfirmed, InkVoice blocks sending and keeps
+the text for recovery. Check the editor before pasting manually because
+the original paste may still arrive. No transcript log is created.
+Choose **Copy** to copy pending text and close the warning. InkVoice asks
+before quitting with unsent text and never retries a failed insertion.
+**Copy last dictation** copies the latest session with successful insertions.
+This text stays in memory until the next session inserts text or InkVoice quits.
 Use short phrases during testing. Extended uninterrupted speech and paste
 in other editors remain unverified.
 
@@ -256,6 +258,20 @@ stop. You can mix a tap and a click in either order. While paused, a tap
 or click checks immediately for an editable field. **InkVoice → Stop dictation**
 still ends capture. Escape cancels the recording and discards pending
 phrases, including any recognition results still in progress.
+
+**Typing during a phrase.** Start speaking, then type while the phrase is
+still in the preview. Typed characters appear in light turquoise. You can
+resume speaking after typing. Backspace removes the last character, and
+each edit restarts the pause timer. Tap to insert early or use Escape to
+discard the phrase. The personal dictionary applies only to speech. The
+editor receives plain text.
+
+Typing joins the phrase only while the original editable field has focus
+and keyboard monitoring is available. If the field changes before insertion,
+InkVoice keeps the combined text for recovery. With no pending phrase,
+typing goes straight to the editor. Secure fields are excluded. Command,
+Control, Option and function shortcuts pass through. Use the editor for
+paste, dead keys and input methods that need composition.
 
 **Enter sends** is opt-in. Turn it on or off from its submenu, even while
 listening. Plain Return or keypad Enter finishes dictation and posts Return

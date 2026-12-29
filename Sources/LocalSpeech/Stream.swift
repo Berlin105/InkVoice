@@ -26,6 +26,8 @@ public final class Stream {
         return events
     }
 
+    public func typed() { session.typed() }
+
     /// Close the segment being spoken without ending the session.
     /// A partial detector frame stays buffered for the next feed or finish.
     public func commit() -> [Session.Event] { session.commit() }
