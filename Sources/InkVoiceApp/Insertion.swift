@@ -317,6 +317,16 @@ struct Destination {
         return FieldText.confirmsPaste(text, before: before, after: value)
     }
 
+    /// Some web editors expose a text field but none of its contents, for example
+    /// with screen reader support turned off. A paste there can't be confirmed.
+    static func reportsNothing(value: String?, count: Int?, caret: Int?) -> Bool {
+        (value ?? "").isEmpty && (count ?? 0) == 0 && (caret ?? 0) == 0
+    }
+
+    /// Apps whose last paste went into a field that stayed unreadable for the whole confirmation wait.
+    @MainActor private static var unreadableApps = Set<pid_t>()
+    @MainActor var isUnreadable: Bool { Self.unreadableApps.contains(pid) }
+
     static func insertedSpan(in value: String?, state: FieldState, size: Int) -> String? {
         guard let value, size > 0, state.selectedLength == 0, state.caret >= size else { return nil }
         let draft = value as NSString
@@ -375,7 +385,10 @@ struct Destination {
         record(.pastePosted)
         let expected = state.inserting(spaced)
         var confirmed = false
-        let deadline = ContinuousClock.now + .seconds(4)
+        let silent = mode == .webPaste && state.selectedLength == 0 &&
+            Self.reportsNothing(value: valueBefore, count: state.length, caret: caret)
+        // Waiting longer rarely helps once the app has shown that it doesn't report its contents.
+        let deadline = ContinuousClock.now + .seconds(silent && isUnreadable ? 1 : 4)
         var delay = 50
         while ContinuousClock.now < deadline {
             do { try await Task.sleep(for: .milliseconds(delay)) } catch { break }
@@ -403,13 +416,17 @@ struct Destination {
                 break
             }
         }
-        record(confirmed ? .pasteConfirmed : .pasteUnconfirmed)
+        let assumed = !confirmed && silent && !Task.isCancelled && paste.isCurrent && Self.reportsNothing(
+            value: draft, count: Self.attribute(element, kAXNumberOfCharactersAttribute) as? Int,
+            caret: Self.selection(element)?.location)
+        if assumed { Self.unreadableApps.insert(pid) } else if confirmed { Self.unreadableApps.remove(pid) }
+        record(confirmed ? .pasteConfirmed : assumed ? .pasteAssumed : .pasteUnconfirmed)
         let skipped = !paste.isCurrent
         guard paste.restore() else {
             record(.clipboardRestoreFailed)
             return .failed(Diagnostic.restore.rawValue)
         }
         record(skipped ? .clipboardRestoreSkipped : .clipboardRestored)
-        return confirmed ? .inserted(spaced, valueBefore: valueBefore) : .failed(Diagnostic.unconfirmed.rawValue)
+        return confirmed || assumed ? .inserted(spaced, valueBefore: valueBefore) : .failed(Diagnostic.unconfirmed.rawValue)
     }
 }

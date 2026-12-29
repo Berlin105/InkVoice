@@ -175,3 +175,22 @@ import InkVoiceCore
     log.maintain(now: date.addingTimeInterval(86400))
     #expect(!FileManager.default.fileExists(atPath: file.path))
 }
+
+@Test func onlyFieldsWithoutAnyReadingSkipConfirmation() {
+    #expect(Destination.reportsNothing(value: "", count: 0, caret: 0))
+    #expect(Destination.reportsNothing(value: nil, count: nil, caret: nil))
+    #expect(!Destination.reportsNothing(value: "draft", count: nil, caret: nil))
+    #expect(!Destination.reportsNothing(value: nil, count: 5, caret: nil))
+    #expect(!Destination.reportsNothing(value: "", count: 0, caret: 5))
+}
+
+@Test @MainActor func reopeningIsOfferedOnlyWhenARestartCanHelp() {
+    func offers(posting: Bool = false, allApps: Bool = false, someApps: Bool = true, trustedAtLaunch: Bool = false) -> Bool {
+        App.needsReopen(posting: posting, allApps: allApps, someApps: someApps, trustedAtLaunch: trustedAtLaunch)
+    }
+    #expect(offers(allApps: true))
+    #expect(offers())
+    #expect(!offers(trustedAtLaunch: true))
+    #expect(!offers(someApps: false))
+    #expect(!offers(posting: true, allApps: true))
+}

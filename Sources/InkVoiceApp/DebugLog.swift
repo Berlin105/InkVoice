@@ -6,7 +6,7 @@ struct DebugLog {
         case enabled, disabled, expired, listening, inserted, insertionFailed
         case returnDuringSpeech, returnAfterInsertion, returnBeforeInsertion
         case requestCancelled, verifiedViaValue, returnPosted
-        case directWrite, pasteStarted, pastePosted, pasteConfirmed, pasteUnconfirmed
+        case directWrite, pasteStarted, pastePosted, pasteConfirmed, pasteAssumed, pasteUnconfirmed
         case clipboardRestored, clipboardRestoreSkipped, clipboardRestoreFailed
         case holdingForFocus, focusRestored, recognitionEmpty
     }

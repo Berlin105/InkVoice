@@ -63,9 +63,11 @@ import sys
 def chunk(tag, data):
     return tag + pack(">I", 8 + len(data)) + data
 
+# macOS draws PNG data in icp4 and icp5 as noise in app icons, so small sizes use the @2x entries.
 icons = []
-for scale, tags in [("", b"icp4 icp5 ic07 ic08 ic09"), ("@2x", b"ic11 ic12 ic13 ic14 ic10")]:
-    for size, tag in zip([16, 32, 128, 256, 512], tags.split()):
+for scale, sizes, tags in [("", [128, 256, 512], b"ic07 ic08 ic09"),
+                           ("@2x", [16, 32, 128, 256, 512], b"ic11 ic12 ic13 ic14 ic10")]:
+    for size, tag in zip(sizes, tags.split()):
         png = Path(sys.argv[1], f"icon_{size}x{size}{scale}.png").read_bytes()
         icons.append(chunk(tag, png))
 Path(sys.argv[2]).write_bytes(chunk(b"icns", b"".join(icons)))

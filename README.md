@@ -144,6 +144,8 @@ in InkVoice's access dialog. Recheck permissions after rebuilding the locally
 signed app. See [Apple's permission guide](https://support.apple.com/en-us/149699).
 Microphone permission is for InkVoice itself. An ad hoc rebuild can change
 the app's signing identity and cause macOS to ask again.
+A copy that was running before you restored access can keep reporting
+**Post events: off** (I08). Choose **Reopen InkVoice** when offered, or quit and reopen it.
 If needed, **Show InkVoice in Finder** reveals the app in its installation folder.
 Shortcut monitors start automatically once access is granted. After setup,
 InkVoice checks for microphone and TextEdit or full app access for up to ten minutes
@@ -241,6 +243,36 @@ before quitting with unsent text and never retries a failed insertion.
 This text stays in memory until the next session inserts text or InkVoice quits.
 Use short phrases during testing. Extended uninterrupted speech and paste
 in other editors remain unverified.
+
+### Editors that hide their text
+
+Some web editors never report their contents. InkVoice can't confirm a paste
+there, so it assumes delivery after posting Command-V. Check the draft before
+sending. The first paste waits about four seconds before the next phrase or
+**Enter sends** can continue. Later pastes in the same app wait about one second
+until InkVoice or that app restarts.
+
+VS Code hides its text when `editor.accessibilitySupport` is `off`. To let
+InkVoice confirm pastes there, turn the setting on in one of these ways:
+
+- **Command Palette:** press Shift-Command-P, type `screen reader` and choose
+  **Toggle Screen Reader Accessibility Mode**. The shortcut is Shift-Option-F1.
+  Run it again to turn the mode off.
+- **Settings:** press Command-comma, search for `editor.accessibilitySupport`
+  and set **Editor: Accessibility Support** to **on**.
+- **settings.json:** add `"editor.accessibilitySupport": "on"`.
+
+Then run **Developer: Reload Window** from the Command Palette. Chat boxes that are
+already open can keep hiding their text until the window reloads. After that, InkVoice
+can check each paste, and **Enter sends** no longer needs the fixed wait.
+
+With **auto**, the default, VS Code shares the text only while it detects assistive
+technology. It may ask whether to enable screen reader mode. **Yes** sets **on**
+and **No** sets **off**. Choose **on** for a predictable result.
+
+The Command Palette finds the command, not the setting name. The setting applies
+to every VS Code editor and optimizes them for screen readers, which can change
+sounds and editor behavior. Set it back to its previous value if you don't want that.
 
 ## Keyboard controls
 

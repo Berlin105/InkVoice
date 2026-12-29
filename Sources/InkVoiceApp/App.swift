@@ -151,6 +151,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var queue = [Job]()
     private var decoding = false
     private var released = false
+    private var reopening = false
+    private let trustedAtLaunch = AXIsProcessTrusted()
 
     static func main() {
         if CommandLine.arguments.contains("--quit") {
@@ -419,6 +421,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if released {
             if debugLog.enabled { debugLog.toggle() }
+            if reopening { Self.openAfterExit(Bundle.main.bundleURL) }
             return .terminateNow
         }
         guard !unloading else { return .terminateCancel }
@@ -438,9 +441,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch present(alert) {
             case .alertSecondButtonReturn:
                 copyPending()
-                guard recovery.isEmpty else { return .terminateCancel }
+                guard recovery.isEmpty else { reopening = false; return .terminateCancel }
             case .alertThirdButtonReturn: discard()
-            default: return .terminateCancel
+            default: reopening = false; return .terminateCancel
             }
         }
         closePreview()
@@ -518,7 +521,33 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             accessTask = nil
             installMonitors()
+            if needsReopen { confirmWhenReady() }
         }
+    }
+
+    /// A process started before access was granted keeps its old event-posting denial until it restarts.
+    private var needsReopen: Bool {
+        Self.needsReopen(posting: CGPreflightPostEventAccess(), allApps: Destination.hasAccess(),
+                         someApps: AXIsProcessTrusted(), trustedAtLaunch: trustedAtLaunch)
+    }
+
+    /// With per-app access, only offer this once. Restarting again would not change the answer.
+    static func needsReopen(posting: Bool, allApps: Bool, someApps: Bool, trustedAtLaunch: Bool) -> Bool {
+        !posting && (allApps || (someApps && !trustedAtLaunch))
+    }
+
+    private func reopen() {
+        reopening = true
+        NSApp.terminate(nil)
+    }
+
+    /// Opening a running app only activates it, so wait for this process to exit first.
+    private static func openAfterExit(_ app: URL) {
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"",
+                            "sh", String(getpid()), app.path]
+        try? helper.run()
     }
 
     private func confirmWhenReady() {
@@ -534,6 +563,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                       typingAllowed: Destination.hasAccess() || Destination.hasAccess(to: "com.apple.TextEdit")) else { continue }
                 if monitors.isEmpty { installMonitors() }
                 let alert = NSAlert()
+                if needsReopen {
+                    alert.messageText = "Reopen InkVoice to finish"
+                    alert.informativeText = "Access is enabled. InkVoice needs to restart before it can paste text."
+                    alert.addButton(withTitle: "Reopen InkVoice")
+                    alert.addButton(withTitle: "Later")
+                    if present(alert) == .alertFirstButtonReturn { reopen() }
+                    return
+                }
                 alert.messageText = "InkVoice is ready"
                 alert.informativeText = "Open a blank TextEdit document and choose Start dictation from the quill menu. Double-tap Right Command to finish."
                 present(alert)
@@ -575,6 +612,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         installMonitors()
         let all = Destination.hasAccess()
         let textEdit = Destination.hasAccess(to: "com.apple.TextEdit")
+        let stale = needsReopen
         let alert = NSAlert()
         alert.messageText = "2 of 2 · Choose where to dictate"
         alert.informativeText = """
@@ -582,17 +620,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         TextEdit: \(textEdit ? "allowed" : "off")
         Shortcut monitors: \(monitors.count == 2 ? "installed" : "unavailable")
         All apps: \(all ? "allowed" : "off")
-        Post events: \(CGPreflightPostEventAccess() ? "allowed" : "off")
+        Post events: \(stale ? "off • Reopen InkVoice" : CGPreflightPostEventAccess() ? "allowed" : "off")
 
         InkVoice needs permission to insert text. In Privacy & Security → System & App Protection Override, add InkVoice with + and select only the apps you want. Try TextEdit first. Choose At Any Time for ongoing access, then Done.
 
         Open a blank document and choose Start dictation from the quill menu. Return to Permissions… to check access.
         """
-        alert.addButton(withTitle: "Open System Settings")
+        alert.addButton(withTitle: stale ? "Reopen InkVoice" : "Open System Settings")
         alert.addButton(withTitle: "Done")
         alert.addButton(withTitle: "Check TextEdit…")
         alert.addButton(withTitle: "Check ChatGPT…")
         switch present(alert) {
+        case .alertFirstButtonReturn where stale: reopen()
         case .alertFirstButtonReturn:
             openPrivacyPane("Privacy_Accessibility")
             if !all && !textEdit { confirmWhenReady() }
@@ -1365,7 +1404,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             lastInsertion = origin
-            lastInsertion?.follow(spaced, insertedAt: origin)
+            // An unreadable field never reports the moved caret, so keep its state to space the next phrase.
+            if !origin.isUnreadable { lastInsertion?.follow(spaced, insertedAt: origin) }
         }
     }
 
