@@ -132,7 +132,7 @@ if [ "$*" = --dmg ] && [ -n "${UPDATE_SDK:-}" ]; then
 fi
 python3 -I Scripts/models.py parakeet vad
 mkdir "$app/Contents/Resources/models"
-for name in ggml-parakeet-tdt-0.6b-v3-q8_0.bin ggml-silero-v6.2.0.bin; do
+for name in ggml-parakeet-tdt-0.6b-v2-q8_0.bin ggml-silero-v6.2.0.bin; do
     cp -c ".local/models/$name" "$app/Contents/Resources/models/" 2>/dev/null ||
         cp ".local/models/$name" "$app/Contents/Resources/models/"
 done

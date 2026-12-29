@@ -43,7 +43,7 @@ app=/Applications/InkVoice.app
 [ -d "$app" ] || app="$HOME/Applications/InkVoice.app"
 if [ -d "$app" ]; then
     ok "installed at $app (version $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" 2>/dev/null), build $(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist" 2>/dev/null))"
-    for file in ggml-parakeet-tdt-0.6b-v3-q8_0.bin ggml-silero-v6.2.0.bin; do
+    for file in ggml-parakeet-tdt-0.6b-v2-q8_0.bin ggml-silero-v6.2.0.bin; do
         [ -s "$app/Contents/Resources/models/$file" ] && ok "model $file" || bad "model $file missing"
     done
     codesign --verify "$app" >/dev/null 2>&1 && ok "signature valid" || warn "signature not valid: permissions may be asked again"

@@ -23,4 +23,4 @@ for file in "$@"; do
     ref="${file%.*}.txt"
     if [ -f "$ref" ]; then cp "$ref" "$stage/$n.txt"; fi
 done
-"$bin/inkvoice-vocab" .local/models/ggml-parakeet-tdt-0.6b-v3-q8_0.bin .local/test-vocab.json "$stage"/*.wav
+"$bin/inkvoice-vocab" .local/models/ggml-parakeet-tdt-0.6b-v2-q8_0.bin .local/test-vocab.json "$stage"/*.wav

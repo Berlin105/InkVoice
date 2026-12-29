@@ -7,14 +7,14 @@ InkVoice's own code is under the MIT License (see LICENSE).
 The app bundle carries the components below. Licence texts for whisper.cpp, ggml and
 libomp are included next to this file as `LICENSE-*.txt`.
 
-## Parakeet TDT 0.6B v3 speech model
+## Parakeet TDT 0.6B v2 speech model
 
-- Author: NVIDIA. Model: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+- Author: NVIDIA. Model: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
 - Licence: Creative Commons Attribution 4.0 International (CC BY 4.0),
   https://creativecommons.org/licenses/by/4.0/legalcode.en
-- Changes: the model was converted to GGUF/ggml format and quantized to 8 bits
-  (Q8_0) by ggml-org, https://huggingface.co/ggml-org/parakeet-GGUF
-  (file `ggml-parakeet-tdt-0.6b-v3-q8_0.bin`).
+- Changes: the model was converted to ggml format and quantized to 8 bits
+  (Q8_0) by JoaoZaokk, https://huggingface.co/JoaoZaokk/parakeet-tdt-0.6b-v2-ggml
+  (file `ggml-parakeet-tdt-0.6b-v2-q8_0.bin`).
 - NVIDIA does not endorse InkVoice.
 
 ## Silero VAD voice-activity model

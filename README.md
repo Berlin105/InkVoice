@@ -5,7 +5,8 @@
 InkVoice is a local English dictation prototype for Apple Silicon Macs.
 
 Use the menu-bar quill to start dictation and insert text into an editor.
-Speech recognition runs on the device. Text inserted into an app is subject
+Parakeet TDT 0.6B v2 (Q8) runs on the device for both English previews and
+final text. Silero detects speech. Text inserted into an app is subject
 to that app’s own data handling. Some editors use the clipboard temporarily.
 This is an early release. Check the text before sending it.
 
@@ -49,7 +50,7 @@ sh Scripts/install.sh
 ```
 
 The installer checks the toolchain and Homebrew, installs the speech runtime
-if missing, and verifies both models (about 670 MB on first download).
+if missing, and verifies both models (about 660 MB on first download).
 It builds and signs a release before asking the current app to quit.
 Save pending dictation first. Updates check the existing signing requirement
 and leave macOS permission settings alone. The first migration uses the

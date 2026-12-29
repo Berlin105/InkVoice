@@ -1134,7 +1134,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pause = min(5, max(0.5, defaults.double(forKey: "PauseSeconds")))
         let timeout = min(600, max(5, defaults.double(forKey: "TimeoutSeconds")))
         do {
-            try await decoder.load(root.appendingPathComponent("ggml-parakeet-tdt-0.6b-v3-q8_0.bin"))
+            try await decoder.load(root.appendingPathComponent("ggml-parakeet-tdt-0.6b-v2-q8_0.bin"))
             guard !session.closed else { return }
             let stream = try Stream(vad: root.appendingPathComponent("ggml-silero-v6.2.0.bin"),
                                     pause: pause, timeout: timeout)

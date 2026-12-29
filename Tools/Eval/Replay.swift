@@ -7,7 +7,7 @@ import LocalSpeech
 func replay() throws {
     let root = URL(fileURLWithPath: ".local", isDirectory: true)
     let stream = try Stream(vad: root.appendingPathComponent("models/ggml-silero-v6.2.0.bin"))
-    let engine = try Recognizer(model: root.appendingPathComponent("models/ggml-parakeet-tdt-0.6b-v3-q8_0.bin"))
+    let engine = try Recognizer(model: root.appendingPathComponent("models/ggml-parakeet-tdt-0.6b-v2-q8_0.bin"))
     let clips = ["everyday", "pause"]
     var finals = [String]()
     var previews = 0
