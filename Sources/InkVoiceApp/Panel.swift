@@ -67,7 +67,6 @@ final class PreviewPanel {
         // A tint on the effect view's own layer is hidden behind the material.
         tint.frame = box.bounds
         tint.boxType = .custom
-        tint.borderWidth = 1
         tint.cornerRadius = 16
         applyColors(sending: false)
         tint.autoresizingMask = [.width, .height]
@@ -158,13 +157,11 @@ final class PreviewPanel {
         return font
     }
 
-    // Graphite fill with a lavender hairline during dictation. Sending uses a separate green palette.
     private func applyColors(sending: Bool) {
-        // A half-point lavender hairline (one device pixel on Retina) while dictating.
-        tint.borderWidth = sending ? 1 : 0.5
+        tint.borderWidth = sending ? 1 : 0
         tint.borderColor = sending
             ? NSColor(srgbRed: 0.19, green: 0.275, blue: 0.235, alpha: 1)
-            : NSColor(srgbRed: 200.0 / 255, green: 179.0 / 255, blue: 245.0 / 255, alpha: 1)
+            : .clear
         tint.fillColor = sending
             ? NSColor(srgbRed: 0.09, green: 0.114, blue: 0.106, alpha: 0.98)
             : NSColor(white: 0.34, alpha: 0.82)

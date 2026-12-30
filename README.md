@@ -168,7 +168,7 @@ capture. If reconnection fails, check the selected input and restart dictation.
 
 ### Preview and sounds
 
-The charcoal preview has a fine lavender outline (half a point). While listening, it shows only
+The charcoal preview has no border. While listening, it shows only
 a lavender microphone in the status area.
 Status messages and warnings appear to its right. The microphone pulses with
 the menu icon during capture and stays steady after capture or with Reduce Motion.
