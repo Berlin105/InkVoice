@@ -109,3 +109,56 @@ private let sample = Vocabulary([
         #expect(throws: (any Error).self) { try Vocabulary.entries(fromJSON: Data(json.utf8)) }
     }
 }
+
+private let fillers = Vocabulary(Vocabulary.addingFillers(to: [VocabularyEntry(term: "Moonspire", aliases: ["moon spire"])]))
+
+@Test func fillerEntriesRemoveWordsAndTheirCommas() {
+    #expect(fillers.apply(to: "I, um, think so.") == "I think so.")
+    #expect(fillers.apply(to: "I think um that works") == "I think that works")
+    #expect(fillers.apply(to: "It works, uh.") == "It works.")
+    #expect(fillers.apply(to: "Well, uh, UHM, so") == "Well so")
+    #expect(fillers.apply(to: "Hello, um...") == "Hello...")
+}
+
+@Test func fillerAtTheStartKeepsSentenceCapitalization() {
+    #expect(fillers.apply(to: "Um, so we start") == "So we start")
+    #expect(fillers.apply(to: "Um, uh, hello") == "Hello")
+    #expect(fillers.apply(to: "Done. Uh, next") == "Done. Next")
+    #expect(fillers.apply(to: "Hmm, moon spire") == "Moonspire")
+    #expect(fillers.apply(to: "we um start") == "we start")
+}
+
+@Test func fillerOnlyTextBecomesEmpty() {
+    #expect(fillers.apply(to: "Um.") == "")
+    #expect(fillers.apply(to: "Uh, um...") == "")
+}
+
+@Test func fillersInsideOtherWordsOrJoinedFormsStay() {
+    #expect(fillers.apply(to: "Uh-huh, humming at um.com") == "Uh-huh, humming at um.com")
+    #expect(fillers.apply(to: "The umbrella") == "The umbrella")
+}
+
+@Test func emptySpellingEntryRemovesItsWords() throws {
+    let entries = try Vocabulary.entries(fromJSON: Data(#"{"": ["uh", "uhh"], "Moonspire": ["moon spire"]}"#.utf8))
+    let vocabulary = Vocabulary(entries)
+    #expect(vocabulary.apply(to: "Well, uhh, moon spire and uh") == "Well Moonspire and")
+    #expect(vocabulary.conflicts.isEmpty)
+    #expect(Vocabulary(Vocabulary.addingFillers(to: [])).ordinaryWordWarnings { _ in true }.isEmpty)
+    let claimed = Vocabulary(entries + [VocabularyEntry(term: "Uh", aliases: ["uh"])])
+    #expect(claimed.conflicts.map(\.phrase) == ["uh"])
+    #expect(claimed.apply(to: "Well, uh, so") == "Well, uh, so")
+}
+
+@Test func addingFillersMergesIntoTheEmptySpellingEntry() throws {
+    let mine = [VocabularyEntry(term: "", aliases: ["Um", "like totally"]), VocabularyEntry(term: "UM", aliases: ["you em"])]
+    let result = Vocabulary.addingFillers(to: mine)
+    #expect(result.count == 2)
+    #expect(result[1] == mine[1])
+    #expect(result[0].aliases.prefix(2) == ["Um", "like totally"])
+    #expect(result[0].aliases.filter { $0.lowercased() == "um" }.count == 1)
+    #expect(Vocabulary.addingFillers(to: result) == result)
+    let fresh = Vocabulary.addingFillers(to: [])
+    #expect(fresh == [VocabularyEntry(term: "", aliases: Vocabulary.fillerWords)])
+    let reread = try Vocabulary.entries(fromJSON: Vocabulary.json(for: fresh))
+    #expect(reread == fresh)
+}

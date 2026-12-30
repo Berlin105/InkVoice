@@ -123,6 +123,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var blinker: Timer?
     private var discardItem = NSMenuItem()
     private var soundsItem = NSMenuItem()
+    private var followItem = NSMenuItem()
+    private var caseItem = NSMenuItem()
+    private static let matchCaseKey = "MatchSentenceCase"
     private var debugLog = DebugLog(fileURL: DebugLog.defaultURL)
     private var debugItem = NSMenuItem()
     private var secureItem = NSMenuItem()
@@ -173,7 +176,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let application = NSApplication.shared
-        UserDefaults.standard.register(defaults: ["InsertOnTap": true, "NSStatusItem Preferred Position InkVoice": 150.0])
+        UserDefaults.standard.register(defaults: ["InsertOnTap": true, PreviewPanel.followKey: true, Self.matchCaseKey: true, "NSStatusItem Preferred Position InkVoice": 150.0])
         let delegate = App()
         application.setActivationPolicy(.accessory)
         application.delegate = delegate
@@ -196,6 +199,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addDictionaryMenu()
         soundsItem = action("Sounds", #selector(toggleSounds))
         soundsItem.state = cues.enabled ? .on : .off
+        followItem = action("Panel Follows Text Cursor", #selector(toggleFollow))
+        followItem.state = UserDefaults.standard.bool(forKey: PreviewPanel.followKey) ? .on : .off
+        caseItem = action("Match Capitals to Sentence", #selector(toggleMatchCase))
+        caseItem.state = UserDefaults.standard.bool(forKey: Self.matchCaseKey) ? .on : .off
         menu.addItem(.separator())
         loginItem = action("Open at Login", #selector(toggleLogin))
         action("Permissions…", #selector(showPermissions))
@@ -402,6 +409,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         soundsItem.state = cues.enabled ? .on : .off
     }
 
+    @objc private func toggleFollow() {
+        let defaults = UserDefaults.standard
+        defaults.set(!defaults.bool(forKey: PreviewPanel.followKey), forKey: PreviewPanel.followKey)
+        followItem.state = defaults.bool(forKey: PreviewPanel.followKey) ? .on : .off
+    }
+
+    @objc private func toggleMatchCase() {
+        let defaults = UserDefaults.standard
+        defaults.set(!defaults.bool(forKey: Self.matchCaseKey), forKey: Self.matchCaseKey)
+        caseItem.state = defaults.bool(forKey: Self.matchCaseKey) ? .on : .off
+    }
+
     @objc private func insertNow() {
         guard live, problem == nil else { return }
         let time = NSApp.currentEvent?.timestamp ?? ProcessInfo.processInfo.systemUptime
@@ -470,6 +489,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dictionaryStatus = submenu.addItem(withTitle: "", action: nil, keyEquivalent: "")
         submenu.addItem(.separator())
         for (title, selector) in [("Add word…", #selector(addDictionaryWord)),
+                                  ("Remove filler words…", #selector(addFillerWords)),
                                   ("Edit dictionary file…", #selector(editDictionary))] {
             submenu.addItem(withTitle: title, action: selector, keyEquivalent: "").target = self
         }
@@ -485,6 +505,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func addDictionaryWord() { dictionary.addWord() }
+    @objc private func addFillerWords() { dictionary.addFillerWords() }
     @objc private func editDictionary() { dictionary.edit() }
     @objc private func chooseDictionaryLocation() { dictionary.chooseLocation() }
     @objc private func useDefaultDictionaryLocation() { dictionary.useDefaultLocation() }
@@ -1382,7 +1403,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     (identifier == "com.google.Chrome" && enterSends &&
                      Destination.geminiEditor(pid: origin.pid).map { CFEqual($0, origin.element) } == true)
             } == true
-        let outcome = await origin.insert(text, continuing: continuing) { [weak self] event in
+        let outcome = await origin.insert(text, continuing: continuing, previous: String(lastText.suffix(48)),
+                                          matchCase: UserDefaults.standard.bool(forKey: Self.matchCaseKey),
+                                          keepsCapital: dictionary.keepsCapital) { [weak self] event in
             self?.debugLog.record(event)
         }
         guard !session.cancelled else { return }

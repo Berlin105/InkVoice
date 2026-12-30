@@ -25,6 +25,17 @@ final class PersonalDictionary {
         reloadIfChanged()
     }
 
+    /// Whether a phrase starting with this word should keep its capital in mid-sentence:
+    /// a dictionary term, or a word macOS only recognizes with its capital, such as a name.
+    func keepsCapital(_ word: String) -> Bool {
+        if entries.contains(where: { $0.term.split(separator: " ").first.map(String.init) == word }) { return true }
+        let lower = word.lowercased()
+        let checker = NSSpellChecker.shared
+        return !checker.hasLearnedWord(lower) && checker.checkSpelling(
+            of: lower, startingAt: 0, language: "en", wrap: false,
+            inSpellDocumentWithTag: 0, wordCount: nil).location != NSNotFound
+    }
+
     var usesCustomLocation: Bool { defaults.string(forKey: Self.folderKey) != nil }
 
     private func read(_ url: URL, custom: Bool) throws -> Data? {
@@ -229,7 +240,7 @@ final class PersonalDictionary {
         if let clash = Vocabulary(updated).conflicts.first(where: { !before.contains($0) }) {
             let wanted = term.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let others = clash.terms.filter { $0.lowercased() != wanted }
-            let owner = others.isEmpty ? "another entry" : others.map { "“\($0)”" }.joined(separator: ", ")
+            let owner = others.isEmpty ? "another entry" : others.map { $0.isEmpty ? "the removed words" : "“\($0)”" }.joined(separator: ", ")
             notify("“\(clash.phrase)” is already used by \(owner).",
                    detail: "Nothing was added. Remove it there, or add this word with a different “InkVoice wrote” text.\n\nDictionary file:\n\(file.path)",
                    offerEdit: true)
@@ -249,6 +260,34 @@ final class PersonalDictionary {
                 inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
         }.first
         if let warning, !confirm(warning + " Add it anyway?") { return }
+        do { try save(updated) }
+        catch { notify("Could not save. Check the dictionary for changes and try again.") }
+    }
+
+    /// Fillers are ordinary dictionary entries, so removing their lines from the file undoes this.
+    func addFillerWords() {
+        reloadIfChanged()
+        guard problem == nil else { notify("Check the dictionary file and folder before adding words."); return }
+        let updated = Vocabulary.addingFillers(to: entries)
+        guard updated != entries else {
+            notify("Filler words are already in your dictionary.")
+            return
+        }
+        let before = vocabulary.conflicts
+        if let clash = Vocabulary(updated).conflicts.first(where: { !before.contains($0) }) {
+            let owner = clash.terms.contains("") ? "the removed words" : "another entry"
+            notify("“\(clash.phrase)” is already used by \(owner).",
+                   detail: "Nothing was added. Remove it there first.\n\nDictionary file:\n\(file.path)",
+                   offerEdit: true)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Remove filler words from dictation?"
+        alert.informativeText = "InkVoice will leave out “uh”, “um”, “erm”, “hmm” and their longer spellings. Delete their lines in the dictionary file to stop."
+        alert.addButton(withTitle: "Add")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         do { try save(updated) }
         catch { notify("Could not save. Check the dictionary for changes and try again.") }
     }

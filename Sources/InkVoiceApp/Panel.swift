@@ -1,4 +1,5 @@
 import AppKit
+import InkVoiceCore
 
 @MainActor
 final class PreviewPanel {
@@ -53,7 +54,11 @@ final class PreviewPanel {
         panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) {
-            [weak self] _ in MainActor.assumeIsolated { self?.remember() }
+            [weak self] _ in MainActor.assumeIsolated {
+                guard let self else { return }
+                if !self.placing { self.dragged = true }
+                self.remember()
+            }
         }
         panel.appearance = NSAppearance(named: .darkAqua)
         box.material = .popover
@@ -153,11 +158,13 @@ final class PreviewPanel {
         return font
     }
 
-    // Graphite on charcoal during dictation. Sending uses a separate green palette.
+    // Graphite fill with a lavender hairline during dictation. Sending uses a separate green palette.
     private func applyColors(sending: Bool) {
+        // A half-point lavender hairline (one device pixel on Retina) while dictating.
+        tint.borderWidth = sending ? 1 : 0.5
         tint.borderColor = sending
             ? NSColor(srgbRed: 0.19, green: 0.275, blue: 0.235, alpha: 1)
-            : NSColor(srgbRed: 96.0 / 255, green: 96.0 / 255, blue: 98.0 / 255, alpha: 1)
+            : NSColor(srgbRed: 200.0 / 255, green: 179.0 / 255, blue: 245.0 / 255, alpha: 1)
         tint.fillColor = sending
             ? NSColor(srgbRed: 0.09, green: 0.114, blue: 0.106, alpha: 0.98)
             : NSColor(white: 0.34, alpha: 0.82)
@@ -182,9 +189,12 @@ final class PreviewPanel {
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: Self.bodyAttributes).height) + 10))
         let size = NSSize(width: sending ? Self.sendingWidth : 410, height: sending ? Self.sendingHeight : height + 46)
+        if !panel.isVisible { anchorToCaret() }
         var origin = panel.isVisible ? panel.frame.origin : startingOrigin(size)
-        // Sending shrinks the panel around its horizontal centre; the top edge stays put.
-        if panel.isVisible && (sending || panel.frame.width == Self.sendingWidth) {
+        if let anchor, !dragged {
+            origin = PanelPlacement.origin(anchor: anchor.rect, side: anchor.side, size: size, screen: anchor.screen)
+        } else if panel.isVisible && (sending || panel.frame.width == Self.sendingWidth) {
+            // Sending shrinks the panel around its horizontal centre; the top edge stays put.
             origin.x = panel.frame.midX - size.width / 2
             origin.y = panel.frame.maxY - size.height
         }
@@ -261,6 +271,23 @@ final class PreviewPanel {
     // whichever screen it is on, so it follows the active display.
     private static let offsetKey = "PanelOffset"
     private var placing = false
+
+    static let followKey = "PanelFollowsCursor"
+    // Where the text caret or field was when the panel appeared. The panel keeps its side of it
+    // until it is hidden, unless the user drags it somewhere else.
+    private var anchor: (rect: CGRect, side: PanelPlacement.Side, screen: CGRect)?
+    private var dragged = false
+    private static let tallest: CGFloat = 220 + 46
+
+    private func anchorToCaret() {
+        anchor = nil
+        dragged = false
+        guard UserDefaults.standard.bool(forKey: Self.followKey), let rect = CaretLocator.locate() else { return }
+        let point = CGPoint(x: rect.minX, y: rect.midY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return }
+        let area = screen.visibleFrame
+        anchor = (rect, PanelPlacement.side(anchor: rect, tallest: Self.tallest, screen: area), area)
+    }
 
     private func remember() {
         guard !placing, sendingLabel.isHidden, panel.isVisible, let area = panel.screen?.visibleFrame else { return }

@@ -24,11 +24,14 @@ public struct VocabularyConflict: Equatable, Sendable {
 
 /// Deterministic spelling fixes for recognized text. Whole words only, case-insensitive,
 /// longest phrase first. Text outside a match is never changed. A term also matches
-/// itself, so "moonspire" becomes "Moonspire".
+/// itself, so "moonspire" becomes "Moonspire". An entry with an empty spoken form,
+/// The entry with an empty spelling, {"": ["uh", "um"]}, removes its words instead,
+/// along with the commas around them.
 public struct Vocabulary: Sendable {
     private struct Rule: Sendable {
         let words: [String]
         let term: String?
+        var removes = false
     }
 
     private let rules: [String: [Rule]]
@@ -38,8 +41,11 @@ public struct Vocabulary: Sendable {
     public init(_ entries: [VocabularyEntry]) {
         self.entries = entries
         var claims: [[String]: Set<String>] = [:]
-        for entry in entries where !entry.term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            for phrase in [entry.term] + entry.aliases {
+        var removing: Set<[String]> = []
+        for entry in entries {
+            let owner = entry.term.trimmingCharacters(in: .whitespacesAndNewlines)
+            let removes = owner.isEmpty
+            for phrase in removes ? entry.aliases : [entry.term] + entry.aliases {
                 let trimmed = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
                 let parts = Self.tokens(in: trimmed)
                 // Never turn punctuation-heavy spellings into broad rules for a single letter.
@@ -48,7 +54,8 @@ public struct Vocabulary: Sendable {
                       zip(parts, parts.dropFirst()).allSatisfy({ left, right in
                           Self.separator(trimmed[left.range.upperBound..<right.range.lowerBound])
                       }) else { continue }
-                claims[parts.map(\.word), default: []].insert(entry.term)
+                claims[parts.map(\.word), default: []].insert(owner)
+                if removes { removing.insert(parts.map(\.word)) }
             }
         }
         var rules: [String: [Rule]] = [:]
@@ -58,7 +65,8 @@ public struct Vocabulary: Sendable {
                 conflicts.append(.init(phrase: words.joined(separator: " "), terms: terms.sorted()))
             }
             // Reserve ambiguous phrases so a shorter rule cannot partially rewrite them.
-            rules[words[0], default: []].append(Rule(words: words, term: terms.count == 1 ? terms.first : nil))
+            rules[words[0], default: []].append(Rule(words: words, term: terms.count == 1 ? terms.first : nil,
+                                                      removes: terms.count == 1 && removing.contains(words)))
         }
         self.rules = rules.mapValues { $0.sorted { $0.words.count > $1.words.count } }
         self.conflicts = conflicts.sorted { $0.phrase < $1.phrase }
@@ -76,7 +84,8 @@ public struct Vocabulary: Sendable {
         }
         guard Set(entries.map(\.term)).count == entries.count,
               entries.allSatisfy({ entry in
-                  !entry.term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                  // Only a completely empty spelling is allowed. Blank text is a mistake.
+                  (entry.term.isEmpty || !entry.term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
                   !entry.term.contains(where: \.isNewline)
               }) else { throw CocoaError(.fileReadCorruptFile) }
         return entries
@@ -92,6 +101,24 @@ public struct Vocabulary: Sendable {
             "  \(quoted(entry.term)): [\(entry.aliases.map(quoted).joined(separator: ", "))]"
         }
         return Data(("{\n" + lines.joined(separator: ",\n") + (lines.isEmpty ? "" : "\n") + "}\n").utf8)
+    }
+
+    /// Hesitation sounds that are never words. Short forms that are also words or
+    /// abbreviations ("er", "mm", "ah") are left out.
+    public static let fillerWords = ["uh", "uhh", "uhhh", "uhm", "um", "umm", "ummm", "erm", "hmm", "hmmm", "hm"]
+
+    /// Adds the fillers that are not yet listed, regardless of capitalization, to the
+    /// entry with an empty spelling.
+    public static func addingFillers(to entries: [VocabularyEntry]) -> [VocabularyEntry] {
+        var result = entries
+        let index = result.firstIndex { $0.term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let existing = index.map { result[$0] } ?? VocabularyEntry(term: "")
+        let known = Set(existing.aliases.map { $0.lowercased() })
+        let missing = fillerWords.filter { !known.contains($0) }
+        guard !missing.isEmpty else { return entries }
+        let updated = VocabularyEntry(term: existing.term, aliases: existing.aliases + missing)
+        if let index { result[index] = updated } else { result.insert(updated, at: 0) }
+        return result
     }
 
     /// Adds a term, or a misheard form to an existing term. A term matches an existing one
@@ -118,7 +145,7 @@ public struct Vocabulary: Sendable {
     /// The caller supplies the dictionary check so this type stays free of platform APIs.
     public func ordinaryWordWarnings(isOrdinaryWord: (String) -> Bool) -> [String] {
         var warnings: [String] = []
-        for entry in entries {
+        for entry in entries where !entry.term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let term = entry.term
             for alias in entry.aliases where Self.tokens(in: alias).count == 1 && isOrdinaryWord(alias) {
                 warnings.append("\"\(alias)\" is an ordinary word. It would be changed to \"\(term)\" everywhere.")
@@ -135,17 +162,72 @@ public struct Vocabulary: Sendable {
         let found = Self.tokens(in: text)
         var output = ""
         var cursor = text.startIndex
+        var capitalizeNext = false
+        var removed = false
+        func append(_ piece: Substring) {
+            guard let first = piece.first else { return }
+            output += capitalizeNext && first.isLowercase ? first.uppercased() + piece.dropFirst() : String(piece)
+            capitalizeNext = false
+        }
         var i = 0
         while i < found.count {
             guard let rule = match(found, at: i, in: text) else { i += 1; continue }
+            let first = found[i].range.lowerBound
             let last = found[i + rule.words.count - 1]
-            output += text[cursor..<found[i].range.lowerBound]
-            output += rule.term ?? String(text[found[i].range.lowerBound..<last.range.upperBound])
-            cursor = last.range.upperBound
+            if rule.removes {
+                guard Self.standsAlone(first..<last.range.upperBound, in: text) else { i += rule.words.count; continue }
+                append(text[cursor..<first])
+                cursor = remove(from: first, to: last.range.upperBound, in: text, output: &output,
+                                capitalizeNext: &capitalizeNext)
+                removed = true
+            } else {
+                append(text[cursor..<first])
+                output += rule.term ?? String(text[first..<last.range.upperBound])
+                capitalizeNext = false
+                cursor = last.range.upperBound
+            }
             i += rule.words.count
         }
-        output += text[cursor...]
+        append(text[cursor...])
+        // A phrase made only of fillers leaves nothing but punctuation.
+        if removed, !output.contains(where: { $0.isLetter || $0.isNumber }) { return "" }
         return output
+    }
+
+    private static let stops: Set<Character> = [".", "?", "!", ";", ":", "…"]
+
+    /// "uh-huh" and "um.com" are not fillers.
+    private static func standsAlone(_ range: Range<String.Index>, in text: String) -> Bool {
+        let joiners: Set<Character> = ["-", "‐", "‑", "–", "—", "_", "/", "\\", "@", "#"]
+        if range.lowerBound > text.startIndex, joiners.contains(text[text.index(before: range.lowerBound)]) { return false }
+        if range.upperBound < text.endIndex {
+            let next = text[range.upperBound]
+            if joiners.contains(next) { return false }
+            let after = text.index(after: range.upperBound)
+            if next == ".", after < text.endIndex, text[after].isLetter || text[after].isNumber { return false }
+        }
+        return true
+    }
+
+    /// Drops a removed word and its commas. Returns where reading continues.
+    private func remove(from start: String.Index, to end: String.Index, in text: String,
+                        output: inout String, capitalizeNext: inout Bool) -> String.Index {
+        func blank(_ c: Character) -> Bool { c == " " || c == "\t" }
+        while let c = output.last, blank(c) { output.removeLast() }
+        var rest = end
+        func skipBlanks() { while rest < text.endIndex, blank(text[rest]) { rest = text.index(after: rest) } }
+        skipBlanks()
+        let comma = rest < text.endIndex && text[rest] == ","
+        if comma { rest = text.index(after: rest); skipBlanks() }
+        let next = rest < text.endIndex ? text[rest] : nil
+        let closing = next.map { Self.stops.contains($0) } ?? false
+        if output.last == ",", comma || closing { output.removeLast() }
+        let atStart = output.last.map(\.isNewline) ?? true
+        if text[start].isUppercase, atStart || output.last.map({ Self.stops.contains($0) }) == true {
+            capitalizeNext = true
+        }
+        if !atStart, let next, !next.isNewline, !closing, next != "," { output += " " }
+        return rest
     }
 
     private func match(_ found: [(word: String, range: Range<String.Index>)], at i: Int,

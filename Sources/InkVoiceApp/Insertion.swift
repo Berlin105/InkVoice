@@ -341,12 +341,25 @@ struct Destination {
 
     /// Never retry an ambiguous paste. A delayed delivery could duplicate it.
     @MainActor
-    func insert(_ text: String, continuing: Bool, record: (DebugLog.Event) -> Void) async -> Outcome {
+    func insert(_ text: String, continuing: Bool, previous: String? = nil, matchCase: Bool = false,
+                keepsCapital: (String) -> Bool = { _ in false },
+                record: (DebugLog.Event) -> Void) async -> Outcome {
         let changed = Outcome.failed(Diagnostic.changed.rawValue)
         guard stillFocused() else { return changed }
         let caret = state.caret
-        let left = Self.characters(in: element, at: caret - 1, count: 1)?.last
-        let right = state.length == state.selectionEnd ? nil : Self.characters(in: element, at: state.selectionEnd, count: 1)?.first
+        let reach = 24
+        let before = Self.characters(in: element, at: max(0, caret - reach), count: min(reach, caret))
+        let after = state.length == state.selectionEnd ? nil : Self.characters(in: element, at: state.selectionEnd, count: 8)
+        let left = before?.last
+        let right = after?.first
+        var text = text
+        if matchCase {
+            // An unreadable field gives no text to the left, so go by how the last phrase ended.
+            let startsSentence = before.map { SentenceCase.startsSentence(after: $0, reachedStart: caret <= reach) }
+                ?? (continuing ? previous.flatMap { SentenceCase.startsSentence(after: $0, reachedStart: false) } : nil)
+            if startsSentence == false { text = SentenceCase.lowercasingFirstWord(of: text, keepsCapital: keepsCapital) }
+            if let after { text = SentenceCase.droppingFinalPeriod(of: text, before: after) }
+        }
         let spaced: String
         if mode == .webPaste {
             let prefix = left.map { !$0.isWhitespace && !"([{".contains($0) } ?? continuing

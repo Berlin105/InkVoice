@@ -168,13 +168,20 @@ capture. If reconnection fails, check the selected input and restart dictation.
 
 ### Preview and sounds
 
-The charcoal preview has a thin graphite border. While listening, it shows only
+The charcoal preview has a fine lavender outline (half a point). While listening, it shows only
 a lavender microphone in the status area.
 Status messages and warnings appear to its right. The microphone pulses with
 the menu icon during capture and stays steady after capture or with Reduce Motion.
 
-Drag the floating preview by its background. InkVoice remembers its position
-on the active display. Click **Insert now** to finish the current phrase and
+By default (**InkVoice → Panel Follows Text Cursor**) the preview opens just above the
+text caret, or below it when there is no room above. If the app does not report a caret,
+InkVoice uses the focused text field when it is a single box, and otherwise the remembered
+position. The position is read once, when the preview opens; it does not follow the
+caret afterwards.
+
+Drag the floating preview by its background. Dragging keeps it in place for
+that dictation and InkVoice remembers the position on the active display
+for apps that report no caret. Click **Insert now** to finish the current phrase and
 keep listening. Double-click to finish and stop. A compact **Sending…** panel
 replaces the controls while a Return request is pending.
 **Copy** is enabled when text appears.
@@ -199,6 +206,17 @@ selection in the focused editor when the phrase is ready is the one that
 gets replaced. This also applies if an app moves focus automatically.
 Phrases containing typed text stay tied to their original field. If focus
 changes, InkVoice keeps those phrases for recovery.
+
+The speech model capitalizes every phrase as if it began a sentence, so
+InkVoice matches the capital to the text around the caret. A phrase keeps
+its capital at the start of a field or line, after a list marker, and
+after `.`, `?` or `!`. Anywhere else its first letter is lowercased,
+except for “I”, acronyms, mixed-case words, dictionary terms and names
+that macOS only recognizes with a capital. When the text continues in
+lowercase after the caret, the phrase's final period is dropped. In
+editors that hide their text, the end of the previous phrase stands in for
+the text before the caret. Turn this off with **Match Capitals to
+Sentence** in the menu.
 
 InkVoice checks the destination again just before writing. If the field
 or range changes during that last check, the phrase stays available to
@@ -375,6 +393,20 @@ Matching ignores capitalization and favors the longest whole phrase. Spaces
 and hyphens can separate words. A phrase cannot cross a comma or line break.
 If multiple entries claim a phrase, it stays unchanged. Check the menu for
 conflicts and review common-word warnings before accepting an addition.
+
+Choose **Personal dictionary → Remove filler words…** to drop “uh”, “um”, “erm”,
+“hmm” and their longer spellings from dictation, along with the commas around
+them. This fills the entry with an empty spelling, whose words are removed instead
+of corrected. You can edit that entry yourself:
+
+```json
+{
+  "": ["uh", "uhh", "um"]
+}
+```
+
+Words you already listed are kept. Joined forms such as “uh-huh” stay. Words that
+are also real words or abbreviations, like “er” or “mm”, are not included.
 
 Choose **Edit dictionary file…** to review or remove entries in TextEdit.
 Keep the document as plain UTF-8 JSON with one key per spelling.
