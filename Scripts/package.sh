@@ -154,9 +154,18 @@ if [ "$*" = --dmg ]; then
     mv "$app" "$stage/disk/"
     ln -s /Applications "$stage/disk/Applications"
     cp Scripts/Install.txt "$stage/disk/Install.txt"
-    hdiutil makehybrid -hfs -hfs-volume-name InkVoice -o "$stage/raw.dmg" "$stage/disk"
-    hdiutil convert "$stage/raw.dmg" -format UDZO -o "$stage/$name"
+    # Hybrid images can add Finder metadata that invalidates strict signature checks.
+    hdiutil create -srcfolder "$stage/disk" -volname InkVoice -fs HFS+ -format UDZO -nospotlight "$stage/$name"
     hdiutil verify "$stage/$name"
+    # Check the app as recipients will see it before signing the update.
+    (
+        mountpoint="$PWD/$stage/mounted"
+        mkdir "$mountpoint"
+        hdiutil attach "$stage/$name" -readonly -nobrowse -mountpoint "$mountpoint"
+        trap 'hdiutil detach "$mountpoint" >/dev/null || exit 1' EXIT
+        /usr/bin/codesign --verify --strict --deep "$mountpoint/InkVoice.app"
+        diff -qr "$stage/disk/InkVoice.app" "$mountpoint/InkVoice.app"
+    )
     (cd "$stage" && shasum -a 256 "$name" > "$name.sha256")
     output=${UPDATE_OUTPUT:-.local/releases}
     mkdir -p "$output"
