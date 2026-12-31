@@ -36,7 +36,15 @@ The updater requires a signed feed for this app and checks the archive
 signature before extraction. It defers checks and declines relaunch during
 dictation or while text needs recovery. Save pending text before installing.
 Updates use full images and may require renewed macOS permissions.
+To update now, finish dictating and save any unsent text. Choose **Check for Updates…**
+from the quill menu, install the update and let InkVoice relaunch. Check the version
+in the menu footer, then use **Permissions…** and try a short phrase in TextEdit.
+The updater uses the public key in the app. You only need the signing key when
+publishing a release.
+
 Source installs and standalone builds made with `package.sh` omit Sparkle.
+If **Check for Updates…** is missing, quit InkVoice and replace it in
+Applications with the copy from the latest release disk image.
 
 ## Install or update from source
 
@@ -182,7 +190,7 @@ caret afterwards.
 Drag the floating preview by its background. Dragging keeps it in place for
 that dictation and InkVoice remembers the position on the active display
 for apps that report no caret. Click **Insert now** to finish the current phrase and
-keep listening. Double-click to finish and stop. A compact **Sending…** panel
+keep listening. Double-click to finish and stop. A compact, borderless **Sending…** panel
 replaces the controls while a Return request is pending.
 **Copy** is enabled when text appears.
 Copying live text replaces the clipboard and leaves dictation running.

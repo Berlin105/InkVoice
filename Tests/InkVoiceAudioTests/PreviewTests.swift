@@ -39,6 +39,8 @@ import InkVoiceCore
     preview.layout("Sending…", sending: true)
     #expect(preview.microphone.isHidden && preview.label.isHidden)
     #expect(preview.panel.frame.size == NSSize(width: 190, height: 38))
+    let tint = preview.panel.contentView?.subviews.compactMap { $0 as? NSBox }.first
+    #expect(tint?.borderWidth == 0)
     #expect(preview.content.string.isEmpty && !preview.sendingLabel.isHidden)
     #expect(preview.closeButton.isHidden && preview.insertButton.isHidden && preview.copyButton.isHidden)
 

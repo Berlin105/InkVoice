@@ -67,6 +67,8 @@ final class PreviewPanel {
         // A tint on the effect view's own layer is hidden behind the material.
         tint.frame = box.bounds
         tint.boxType = .custom
+        tint.borderWidth = 0
+        tint.borderColor = .clear
         tint.cornerRadius = 16
         applyColors(sending: false)
         tint.autoresizingMask = [.width, .height]
@@ -158,10 +160,6 @@ final class PreviewPanel {
     }
 
     private func applyColors(sending: Bool) {
-        tint.borderWidth = sending ? 1 : 0
-        tint.borderColor = sending
-            ? NSColor(srgbRed: 0.19, green: 0.275, blue: 0.235, alpha: 1)
-            : .clear
         tint.fillColor = sending
             ? NSColor(srgbRed: 0.09, green: 0.114, blue: 0.106, alpha: 0.98)
             : NSColor(white: 0.34, alpha: 0.82)
