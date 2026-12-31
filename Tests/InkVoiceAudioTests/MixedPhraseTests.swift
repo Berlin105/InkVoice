@@ -55,6 +55,69 @@ import InkVoiceCore
     }
 }
 
+@MainActor @Test func commandVPastesBetweenSpeechSegments() throws {
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true))
+    event.flags = .maskCommand
+    let item = NSPasteboardItem()
+    let text = "Blue 🪶\n  Vale"
+    item.setString(text, forType: .string)
+    item.setString("<b>Blue</b>", forType: .html)
+    let input = try #require(ListeningKeys.literal(event, code: 9) {
+        ListeningKeys.pasteText(from: [item])
+    })
+    var phrase = MixedPhrase()
+    phrase.begin(1)
+    phrase.update(1, speech: "One two")
+    let accepted = phrase.edit(input)
+    #expect(accepted)
+    phrase.begin(2)
+    phrase.update(2, speech: "four")
+    phrase.update(1, speech: "One two three")
+    let view = phrase.display
+    #expect(view.text == "One two three Blue 🪶\n  Vale four")
+    #expect(view.ranges.map { (view.text as NSString).substring(with: $0) } == [text])
+    #expect(item.string(forType: .html) == "<b>Blue</b>")
+}
+
+@MainActor @Test func pasteLeavesAttachmentsAndProtectedItemsToEditor() {
+    let text = NSPasteboardItem()
+    text.setString("Before", forType: .string)
+    let image = NSPasteboardItem()
+    image.setData(Data([1]), forType: .png)
+    #expect(ListeningKeys.pasteText(from: [image]) == nil)
+    #expect(ListeningKeys.pasteText(from: [text, image]) == nil)
+    for type: NSPasteboard.PasteboardType in [
+        .png, .tiff, .init("public.jpeg"), .fileURL, .rtfd, .pdf,
+        .init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType")
+    ] {
+        let item = NSPasteboardItem()
+        item.setString("Caption", forType: .string)
+        item.setData(Data([1]), forType: type)
+        #expect(ListeningKeys.pasteText(from: [item]) == nil)
+        #expect(ListeningKeys.pasteText(from: [text, item]) == nil)
+    }
+    let second = NSPasteboardItem()
+    second.setString("  After\t", forType: .string)
+    #expect(ListeningKeys.pasteText(from: [text, second]) == "Before\n  After\t")
+    second.setString("", forType: .string)
+    #expect(ListeningKeys.pasteText(from: [second]) == nil)
+}
+
+@MainActor @Test func pasteReadsOnlyOnPlainCommandVAndNeverDeletes() throws {
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true))
+    func unexpectedRead() -> String? { Issue.record("Unexpected pasteboard read"); return nil }
+    for flag: CGEventFlags in [.maskShift, .maskControl, .maskAlternate, .maskSecondaryFn] {
+        event.flags = [.maskCommand, flag]
+        #expect(ListeningKeys.literal(event, code: 9, paste: unexpectedRead) == nil)
+    }
+    event.flags = .maskCommand
+    #expect(ListeningKeys.literal(event, code: 8, paste: unexpectedRead) == nil)
+    #expect(ListeningKeys.literal(event, code: 9, paste: { nil }) == nil)
+    #expect(ListeningKeys.literal(event, code: 9, paste: { "" }) == nil)
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+    #expect(ListeningKeys.literal(event, code: 9, paste: unexpectedRead) == nil)
+}
+
 @MainActor @Test func previewUsesTurquoiseOnlyForTypedText() throws {
     _ = NSApplication.shared
     let panel = PreviewPanel()

@@ -204,8 +204,8 @@ move the caret, switch to another editable field or change apps while
 speaking. Highlight text before or during dictation to replace it. The
 selection in the focused editor when the phrase is ready is the one that
 gets replaced. This also applies if an app moves focus automatically.
-Phrases containing typed text stay tied to their original field. If focus
-changes, InkVoice keeps those phrases for recovery.
+Phrases containing typed or pasted text stay tied to their original field.
+If focus changes, InkVoice keeps those phrases for recovery.
 
 The speech model capitalizes every phrase as if it began a sentence, so
 InkVoice matches the capital to the text around the caret. A phrase keeps
@@ -309,19 +309,25 @@ or click checks immediately for an editable field. **InkVoice → Stop dictation
 still ends capture. Escape cancels the recording and discards pending
 phrases, including any recognition results still in progress.
 
-**Typing during a phrase.** Start speaking, then type while the phrase is
-still in the preview. Typed characters appear in light turquoise. You can
-resume speaking after typing. Backspace removes the last character, and
-each edit restarts the pause timer. Tap to insert early or use Escape to
-discard the phrase. The personal dictionary applies only to speech. The
-editor receives plain text.
+**Typing and pasting during a phrase.** While a spoken phrase is pending
+and its original editable field is focused, type or press **⌘V** to add
+plain text to the preview in light turquoise. Keep speaking to add words
+after it. For example, say “one two”, paste “three”, then say “four”.
+The editor receives “one two three four” in one insertion.
 
-Typing joins the phrase only while the original editable field has focus
-and keyboard monitoring is available. If the field changes before insertion,
-InkVoice keeps the combined text for recovery. With no pending phrase,
-typing goes straight to the editor. Secure fields are excluded. Command,
-Control, Option and function shortcuts pass through. Use the editor for
-paste, dead keys and input methods that need composition.
+Backspace removes the last character. Each edit restarts the phrase pause.
+Tap to insert early or use Escape to discard. The dictionary applies only
+to speech. If the field changes, the mixed phrase goes to recovery.
+
+Images, files, and clipboard items marked concealed or transient go straight
+to the editor. To put an inline image after pending speech, click **Insert
+now**, wait for the words to appear, then press **⌘V**. Listening continues.
+Use **Edit → Paste** in the editor to keep rich formatting.
+
+This requires the keyboard tap and an accessible, non-secure field.
+With no pending phrase, typing and pasting work as usual. Other shortcuts,
+including modified paste shortcuts, pass through. Use the editor for dead
+keys and input methods that need composition.
 
 **Enter sends** is opt-in. Turn it on or off from its submenu, even while
 listening. Plain Return or keypad Enter finishes dictation and posts Return

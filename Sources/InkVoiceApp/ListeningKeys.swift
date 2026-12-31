@@ -45,7 +45,8 @@ struct KeyPresses {
 final class ListeningKeys {
     var onAction: ((ListeningAction, pid_t?, AXUIElement?) -> Void)?
     var onTyping: ((CGEvent, Int64, pid_t) -> Bool)?
-    private var typingKeys = Set<Int64>()
+    private enum TypingKey { case literal, paste }
+    private var typingKeys = [Int64: TypingKey]()
     var onDisabled: (() -> Void)?
     var interceptsReturn = false
     var awaitingRelease: Bool { presses.awaitingRelease }
@@ -90,7 +91,43 @@ final class ListeningKeys {
         presses = KeyPresses()
     }
 
-    static func literal(_ event: CGEvent, code: Int64) -> String? {
+    // A copied image or file may also offer its name or URL as plain text.
+    // Check metadata for every item before requesting any text or promised data.
+    private static let nativePasteTypes: Set<NSPasteboard.PasteboardType> =
+        Set(NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }).union([
+            .fileURL, .rtfd, .init("com.apple.pasteboard.promised-file-url"),
+            .init("com.apple.filepromise"), .init("NSFilenamesPboardType"),
+            .init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType")
+        ])
+
+    static func pasteText(from items: [NSPasteboardItem]) -> String? {
+        guard !items.isEmpty, items.allSatisfy({
+            $0.types.contains(.string) && nativePasteTypes.isDisjoint(with: $0.types)
+        }) else { return nil }
+        var strings = [String]()
+        for item in items {
+            guard let text = item.string(forType: .string), !text.isEmpty,
+                  !text.contains("\u{FFFC}") else { return nil }
+            strings.append(text)
+        }
+        return strings.joined(separator: "\n")
+    }
+
+    private static func readPaste() -> String? {
+        let board = NSPasteboard.general
+        let generation = board.changeCount
+        guard let items = board.pasteboardItems, let text = pasteText(from: items),
+              board.changeCount == generation else { return nil }
+        return text
+    }
+
+    static func literal(_ event: CGEvent, code: Int64, paste: () -> String? = { readPaste() }) -> String? {
+        if code == 9, event.flags.contains(.maskCommand) {
+            guard event.flags.intersection([.maskShift, .maskControl, .maskAlternate, .maskSecondaryFn]).isEmpty,
+                  event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
+                  let text = paste(), !text.isEmpty else { return nil }
+            return text
+        }
         guard event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskSecondaryFn]).isEmpty
         else { return nil }
         if code == 51 { return "" }
@@ -117,13 +154,15 @@ final class ListeningKeys {
         guard event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else { return false }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         if code != 36 && code != 76 && code != 53 {
-            if type == .keyUp { return typingKeys.remove(code) != nil }
+            if type == .keyUp { return typingKeys.removeValue(forKey: code) != nil }
             guard type == .keyDown else { return false }
-            let held = typingKeys.contains(code)
-            guard held || event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
+            let held = typingKeys[code]
+            // Releasing Command first must not turn a held paste into a stream of v's.
+            if held == .paste { return true }
+            guard held != nil || event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
                   let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                  onTyping?(event, code, pid) == true else { return held }
-            typingKeys.insert(code)
+                  onTyping?(event, code, pid) == true else { return held != nil }
+            typingKeys[code] = event.flags.contains(.maskCommand) ? .paste : .literal
             return true
         }
         guard type == .keyDown || type == .keyUp else { return false }
