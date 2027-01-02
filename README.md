@@ -176,10 +176,19 @@ capture. If reconnection fails, check the selected input and restart dictation.
 
 ### Preview and sounds
 
-The charcoal preview has no border. While listening, it shows only
-a lavender microphone in the status area.
-Status messages and warnings appear to its right. The microphone pulses with
-the menu icon during capture and stays steady after capture or with Reduce Motion.
+The borderless charcoal preview shows a lavender microphone while waiting.
+It turns light blue and shows **Transcribing…** as soon as speech is detected,
+even before the first words appear. After 160 ms of silence the icon returns
+to lavender. This brief delay smooths gaps between syllables and leaves the
+insertion timer unchanged.
+
+During **Finalizing…** the microphone stays lavender and continues to pulse
+while listening unless Reduce Motion is on. You can start the next phrase
+immediately. When InkVoice detects it, the microphone turns light blue and
+**Transcribing…** returns, even if the previous phrase is still being inserted.
+If you stop dictation, the microphone stays steady lavender until the panel closes.
+The preview keeps the phrase visible until delivery or the start of a new
+phrase. Sending and recovery messages take priority.
 
 By default (**InkVoice → Panel Follows Text Cursor**) the preview opens just above the
 text caret, or below it when there is no room above. If the app does not report a caret,
@@ -380,9 +389,13 @@ R09 means the readable draft did not show the expected insertion in time.
 Enable **Developer → Debug log** before reproducing a problem. The ladybug
 indicates logging. **Show log…** shows recent events from this launch and
 **Show log in Finder** reveals the owner-only file at
-`~/Library/Logs/InkVoice/debug.log`. The file includes insertion and paste
-confirmation, clipboard restoration outcomes and Return checks. The log omits
-dictated text, app names, audio and clipboard contents.
+`~/Library/Logs/InkVoice/debug.log`. Timestamps cover startup, model readiness,
+listening and the first audio buffer. Each numbered speech segment records
+speech detection, completion of the focus check, the first preview request, the start of preview decoding,
+the first nonempty preview and final decoding (queued, started and completed).
+A short phrase can go straight to final decoding. The log also includes insertion
+and paste confirmation, clipboard restoration outcomes and Return checks.
+It omits dictated text, app names, audio and clipboard contents.
 
 Logging starts off at launch, starts a fresh file when enabled and switches
 off after five hours. The file is capped at about 256 KB. InkVoice clears it

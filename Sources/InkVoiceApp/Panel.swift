@@ -1,6 +1,34 @@
 import AppKit
 import InkVoiceCore
 
+struct PreviewFeedback {
+    enum Microphone {
+        case listening, speech, stopped
+
+        var color: NSColor {
+            switch self {
+            case .listening, .stopped: NSColor(srgbRed: 214/255, green: 191/255, blue: 1, alpha: 1)
+            case .speech: NSColor(srgbRed: 128/255, green: 216/255, blue: 1, alpha: 1)
+            }
+        }
+    }
+
+    let microphone: Microphone
+    let status: String
+
+    init(live: Bool, inSpeech: Bool, hearingSpeech: Bool, finalizing: Bool,
+         hasText: Bool, keysUnavailable: Bool) {
+        // The microphone follows live input even while an earlier phrase is finishing.
+        microphone = live ? (hearingSpeech ? .speech : .listening) : .stopped
+        if !live || (finalizing && !inSpeech) {
+            status = "Finalizing…"
+        } else {
+            status = keysUnavailable ? "Listening • Return/Escape keys unavailable" :
+                (inSpeech || hasText ? "Transcribing…" : "Listening…")
+        }
+    }
+}
+
 @MainActor
 final class PreviewPanel {
     let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 410, height: 90),
@@ -8,6 +36,7 @@ final class PreviewPanel {
     let label = NSTextField(labelWithString: "")
     let microphone = NSImageView()
     private var bright = true
+    private var activity = PreviewFeedback.Microphone.listening
     // Compact status while a verified Return is pending.
     let sendingLabel = NSTextField(labelWithString: "Sending…")
     private let tint = NSBox()
@@ -90,7 +119,8 @@ final class PreviewPanel {
         scroll.autohidesScrollers = true
         scroll.documentView = content
         microphone.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Microphone")
-        microphone.contentTintColor = NSColor(srgbRed: 0.84, green: 0.75, blue: 1, alpha: 1)
+        microphone.setAccessibilityLabel("Listening")
+        microphone.contentTintColor = activity.color
         box.addSubview(microphone)
         box.addSubview(label)
         box.addSubview(scroll)
@@ -167,17 +197,28 @@ final class PreviewPanel {
 
     func setListeningBrightness(_ bright: Bool) {
         self.bright = bright
-        guard !microphone.isHidden, panel.isVisible else { return }
+        guard activity == .listening, !microphone.isHidden, panel.isVisible else { return }
         microphone.alphaValue = bright ? 1 : 0.65
     }
 
-    func show(_ status: String, _ text: String = "", error: Bool = false, canInsert: Bool = false, sending: Bool = false, typed: [NSRange] = []) {
-        layout(status, text, error: error, canInsert: canInsert, sending: sending, typed: typed)
+    func setActivity(_ next: PreviewFeedback.Microphone) {
+        guard next != activity else { return }
+        activity = next
+        microphone.contentTintColor = next.color
+        microphone.alphaValue = next == .listening && !bright ? 0.65 : 1
+        microphone.setAccessibilityLabel(next == .speech ? "Speech detected" :
+            (next == .stopped ? "Microphone off" : "Listening"))
+    }
+
+    func show(_ status: String, _ text: String = "", error: Bool = false, canInsert: Bool = false,
+              sending: Bool = false, typed: [NSRange] = [], activity: PreviewFeedback.Microphone = .listening) {
+        layout(status, text, error: error, canInsert: canInsert, sending: sending, typed: typed, activity: activity)
         panel.orderFrontRegardless()
         panel.invalidateShadow()
     }
 
-    func layout(_ status: String, _ text: String = "", error: Bool = false, canInsert: Bool = false, sending: Bool = false, typed: [NSRange] = []) {
+    func layout(_ status: String, _ text: String = "", error: Bool = false, canInsert: Bool = false,
+                sending: Bool = false, typed: [NSRange] = [], activity: PreviewFeedback.Microphone = .listening) {
         // While sending, the panel is compact whatever the text length; the top edge stays put.
         let height = sending ? 0 : min(220, max(32, ceil((text as NSString).boundingRect(
             with: NSSize(width: 350, height: CGFloat.greatestFiniteMagnitude),
@@ -214,9 +255,9 @@ final class PreviewPanel {
         microphone.isHidden = !showMic
         label.isHidden = sending || (showMic && status == "Listening…" && !error)
         if showMic {
-            microphone.setAccessibilityLabel(label.isHidden ? "Listening" : "Microphone")
+            setActivity(activity)
             microphone.frame = NSRect(x: 16, y: height + 16, width: 18, height: 18)
-            microphone.alphaValue = bright ? 1 : 0.65
+            microphone.alphaValue = activity == .listening && !bright ? 0.65 : 1
         }
         insertButton.isEnabled = canInsert && !sending
         copyButton.isEnabled = !text.isEmpty && !sending

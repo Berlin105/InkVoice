@@ -4,6 +4,84 @@ import Testing
 import InkVoiceCore
 @testable import InkVoiceApp
 
+@MainActor @Test func feedbackBeforeWordsAndThroughFinalization() {
+    _ = NSApplication.shared
+    let panel = PreviewPanel()
+    let lavender = NSColor(srgbRed: 214/255, green: 191/255, blue: 1, alpha: 1)
+    let blue = NSColor(srgbRed: 128/255, green: 216/255, blue: 1, alpha: 1)
+    panel.layout("Listening…")
+    #expect(panel.microphone.contentTintColor == lavender && panel.label.isHidden)
+    panel.setListeningBrightness(false)
+    let onset = PreviewFeedback(live: true, inSpeech: true, hearingSpeech: true,
+                                finalizing: false, hasText: false, keysUnavailable: false)
+    panel.layout(onset.status, activity: onset.microphone)
+    #expect(panel.microphone.contentTintColor == blue && panel.microphone.alphaValue == 1)
+    #expect(panel.label.stringValue == "Transcribing…" && !panel.label.isHidden)
+    #expect(panel.content.string.isEmpty && !panel.copyButton.isEnabled)
+    panel.setActivity(.listening)
+    #expect(panel.microphone.contentTintColor == lavender)
+    #expect(panel.label.stringValue == "Transcribing…")
+    for live in [false, true] {
+        let end = PreviewFeedback(live: live, inSpeech: !live, hearingSpeech: !live,
+                                  finalizing: live, hasText: true, keysUnavailable: false)
+        panel.layout(end.status, "Blue notebook", activity: end.microphone)
+        #expect(panel.label.stringValue == "Finalizing…")
+        #expect(panel.microphone.contentTintColor == lavender)
+        #expect(panel.microphone.alphaValue == (live ? 0.65 : 1))
+        #expect(panel.microphone.accessibilityLabel() == (live ? "Listening" : "Microphone off"))
+        #expect(panel.content.string == "Blue notebook" && panel.copyButton.isEnabled)
+    }
+    let next = PreviewFeedback(live: true, inSpeech: true, hearingSpeech: true,
+                               finalizing: true, hasText: false, keysUnavailable: false)
+    panel.layout(next.status, activity: next.microphone)
+    #expect(panel.label.stringValue == "Transcribing…")
+    #expect(panel.microphone.contentTintColor == blue && panel.microphone.alphaValue == 1)
+    #expect(panel.content.string.isEmpty)
+    panel.layout("Listening…")
+    #expect(panel.content.string.isEmpty && panel.microphone.contentTintColor == lavender)
+}
+
+@MainActor @Test func sealedPreviewKeepsLateResultsAndYieldsToNewSpeech() {
+    var drafts = App.Drafts()
+    let first = App.Draft(nil)
+    drafts.current = first
+    first.phrase.begin(1)
+    first.phrase.update(1, speech: "Blue")
+    _ = first.phrase.edit("notebook")
+    drafts.seal()
+    #expect(drafts.current == nil && drafts.finalizing)
+    #expect(drafts.visible?.phrase.display.text == "Blue notebook")
+    first.phrase.update(1, speech: "Light blue")
+    #expect(drafts.visible?.phrase.display.text == "Light blue notebook")
+    #expect(drafts.visible?.phrase.display.ranges == [NSRange(location: 11, length: 8)])
+    let next = App.Draft(nil)
+    drafts.current = next
+    next.phrase.begin(2)
+    #expect(drafts.visible === next && !drafts.finalizing)
+    drafts.seal()
+    drafts.delivered(first)
+    next.phrase.update(2, speech: "Window")
+    #expect(drafts.visible?.phrase.display.text == "Window")
+    drafts.delivered(next)
+    #expect(drafts.visible == nil && !drafts.finalizing)
+}
+
+@Test func recognitionTimingsUseOnlyFixedEventsAndSegmentNumbers() {
+    var log = DebugLog()
+    let start = Date(timeIntervalSince1970: 100)
+    log.record(.speechDetected, segment: 1, now: start)
+    #expect(log.lines.isEmpty)
+    log.toggle(now: start)
+    log.record(.speechDetected, segment: 1, now: start)
+    log.record(.firstPreview, segment: 1, now: start.addingTimeInterval(0.5))
+    log.record(.firstPreview, segment: 1, now: start.addingTimeInterval(1))
+    log.record(.speechDetected, segment: 2, now: start.addingTimeInterval(2))
+    log.record(.finalDecoded, segment: 1, now: start.addingTimeInterval(2.25))
+    #expect(log.lines == ["0.000 s  enabled", "0.000 s  speechDetected segment=1",
+                          "0.500 s  firstPreview segment=1", "2.000 s  speechDetected segment=2",
+                          "2.250 s  finalDecoded segment=1"])
+}
+
 @MainActor
 @Test func previewKeepsRecoverySeparateFromLiveInsertion() {
     _ = NSApplication.shared

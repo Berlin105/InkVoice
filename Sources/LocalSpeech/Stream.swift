@@ -7,6 +7,8 @@ public final class Stream {
     private var session: Session
     private var tail = [Float]()
 
+    public var hearingSpeech: Bool { session.hearingSpeech }
+
     public init(vad: URL, pause: Double = 2, timeout: Double = 60) throws {
         detector = try VoiceDetector(model: vad)
         session = Session(pauseSeconds: pause, timeoutSeconds: timeout)

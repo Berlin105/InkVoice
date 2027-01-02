@@ -108,13 +108,30 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var inSpeech = false
     private var target: Destination.Field?
     private var lastInsertion: Destination?
-    private final class Draft {
+    final class Draft {
         var phrase = MixedPhrase()
         let field: Destination.Field?
         var failed = false
         init(_ field: Destination.Field?) { self.field = field }
     }
-    private var draft: Draft?
+    struct Drafts {
+        var current: Draft?
+        private var sealed: Draft?
+        var visible: Draft? { current ?? sealed }
+        var finalizing: Bool { current == nil && sealed != nil }
+
+        // Keep a sealed phrase visible without letting new typing modify it.
+        mutating func seal() {
+            guard let current else { return }
+            sealed = current
+            self.current = nil
+        }
+
+        mutating func delivered(_ group: Draft) {
+            if sealed === group { sealed = nil }
+        }
+    }
+    private var drafts = Drafts()
     private var typingTimer: Task<Void, Never>?
     private var typingPause = 2.0
     private var lastReading = [Int: String]()
@@ -366,7 +383,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !debugLog.enabled {
             let alert = NSAlert()
             alert.messageText = "Turn on the Debug Log?"
-            alert.informativeText = "InkVoice saves diagnostic events and numeric lengths locally. Recording stops after five hours. InkVoice clears the file after 24 hours off."
+            alert.informativeText = "InkVoice saves event timings, phrase numbers and numeric lengths locally. Logging stops after five hours. InkVoice clears the file after 24 hours off."
             alert.addButton(withTitle: "Turn On")
             alert.addButton(withTitle: "Cancel")
             guard present(alert) == .alertFirstButtonReturn else { return }
@@ -966,6 +983,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggle() {
         if live { stop(); return }
         guard !busy else { refresh(); return }
+        debugLog.record(.startRequested)
         session.begin()
         lastReading.removeAll()
         tracker = ShortcutTracker()
@@ -973,7 +991,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         cancelReturn()
         clearEvidence()
         lastInsertion = nil
-        resetDraft()
+        clearDrafts()
         problem = nil
         refresh()
         Task { await run(demo: false) }
@@ -1040,7 +1058,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastReading.removeAll()
         queue.removeAll()
         finishing = 0
-        resetDraft()
+        clearDrafts()
         lastPhrase = ""
         lastInsertion = nil
         target = nil
@@ -1182,11 +1200,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if session.phase == .preparing {
             preview.show("Preparing local speech model…")
         } else if busy {
-            let view = draft?.phrase.display
+            let view = drafts.visible?.phrase.display
             let partial = view?.text ?? ""
-            let status = keysUnavailable ? "Listening • Return/Escape keys unavailable" :
-                (partial.isEmpty ? "Listening…" : "Transcribing…")
-            preview.show(!live || finishing > 0 ? "Finalizing…" : status, partial, canInsert: live, typed: view?.ranges ?? [])
+            let feedback = PreviewFeedback(live: live, inSpeech: inSpeech,
+                hearingSpeech: streamInUse?.hearingSpeech == true,
+                finalizing: finishing > 0 || drafts.finalizing,
+                hasText: !partial.isEmpty, keysUnavailable: keysUnavailable)
+            preview.show(feedback.status, partial, canInsert: live, typed: view?.ranges ?? [],
+                         activity: feedback.microphone)
         } else { preview.panel.orderOut(nil) }
     }
 
@@ -1194,6 +1215,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defer {
             keys.stop()
             streamInUse = nil
+            clearDrafts()
             keysUnavailable = false
             inSpeech = false
             target = nil
@@ -1212,6 +1234,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             try await decoder.load(root.appendingPathComponent("ggml-parakeet-tdt-0.6b-v2-q8_0.bin"))
             guard !session.closed else { return }
+            debugLog.record(.modelReady)
             let stream = try Stream(vad: root.appendingPathComponent("ggml-silero-v6.2.0.bin"),
                                     pause: pause, timeout: timeout)
             if demo {
@@ -1235,8 +1258,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let watchdog = watchMicrophone()
                 defer { watchdog.cancel() }
                 refresh()
+                var firstAudio = true
                 for await chunk in frames {
                     lastAudio = .now
+                    if firstAudio {
+                        debugLog.record(.firstAudio)
+                        firstAudio = false
+                    }
                     process(try stream.feed(cues.filter(mic.convert(chunk))), demo: false)
                 }
                 process(try stream.feed(cues.filter(mic.finishConversion())), demo: false)
@@ -1262,15 +1290,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func resetDraft() {
+    private func clearDrafts() {
         typingTimer?.cancel()
         typingTimer = nil
-        draft = nil
+        drafts = Drafts()
     }
 
     private func typeIntoDraft(_ event: CGEvent, code: Int64, pid: pid_t) -> Bool {
         guard live, !session.closed, !session.paused, problem == nil,
-              let streamInUse, let draft, let field = draft.field, field.pid == pid,
+              let streamInUse, let draft = drafts.current, let field = draft.field, field.pid == pid,
               !IsSecureEventInputEnabled(), field.acceptsTyping(),
               let input = ListeningKeys.literal(event, code: code),
               draft.phrase.edit(input) else { return false }
@@ -1291,8 +1319,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // A flush marker shares the decoder queue so it cannot overtake a final reading.
     private func sealDraft(demo: Bool = false) {
-        guard let draft else { return }
-        resetDraft()
+        guard let draft = drafts.current else { return }
+        typingTimer?.cancel()
+        typingTimer = nil
+        drafts.seal()
         queue.append(Job(id: segment, pcm: [], final: true, group: draft, flush: true, failure: nil))
         startDrain(demo: demo)
     }
@@ -1306,22 +1336,35 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func process(_ events: [Session.Event], demo: Bool, redraw: Bool = true) {
         guard !session.cancelled else { return }
+        // The detector can change between previews. Update only the icon on those frames.
+        if events.isEmpty {
+            if redraw, live, inSpeech, problem == nil, !session.paused, !enterRequest.pending {
+                preview.setActivity(streamInUse?.hearingSpeech == true ? .speech : .listening)
+            }
+            return
+        }
         for event in events {
             switch event {
             case .began:
                 inSpeech = true
                 segment += 1
+                debugLog.record(.speechDetected, segment: segment)
+                if live, problem == nil, !session.paused, !enterRequest.pending {
+                    preview.setActivity(.speech)
+                }
                 failureReason = nil
                 target = demo ? nil : Destination.focused(failure: &failureReason)?.field
-                if typingTimer == nil || draft?.field != target { sealDraft(demo: demo) }
+                debugLog.record(.focusChecked, segment: segment)
+                if typingTimer == nil || drafts.current?.field != target { sealDraft(demo: demo) }
                 typingTimer?.cancel()
                 typingTimer = nil
-                if draft == nil { draft = Draft(target) }
-                draft?.phrase.begin(segment)
+                if drafts.current == nil { drafts.current = Draft(target) }
+                drafts.current?.phrase.begin(segment)
             case .preview(let pcm), .finalize(let pcm):
-                guard let draft else { continue }
+                guard let draft = drafts.current else { continue }
                 let final: Bool
                 if case .finalize = event { final = true } else { final = false }
+                debugLog.record(final ? .finalQueued : .previewQueued, segment: segment)
                 queue.removeAll { !$0.final }
                 queue.append(Job(id: segment, pcm: pcm, final: final, group: draft, flush: false, failure: failureReason))
                 if final {
@@ -1332,7 +1375,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .ended: stop()
             }
         }
-        guard !events.isEmpty else { return }
         if redraw { refresh() }
         startDrain(demo: demo)
     }
@@ -1347,6 +1389,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 refresh()
                 continue
             }
+            debugLog.record(job.final ? .finalStarted : .previewStarted, segment: job.id)
             var decoded = try? await decoder.decode(job.pcm)
             guard !session.cancelled else { return }
             if let raw = decoded, ScriptGuard.hasForeignScript(raw) {
@@ -1355,6 +1398,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !job.final, let decoded, !decoded.isEmpty { lastReading[job.id] = decoded }
             let text = demo ? decoded : decoded.map { dictionary.apply(to: $0) }
             if job.final {
+                debugLog.record(.finalDecoded, segment: job.id)
                 finishing -= 1
                 let preview = lastReading.removeValue(forKey: job.id) ?? ""
                 switch FinalReading(text, preview: preview) {
@@ -1364,23 +1408,27 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     group.failed = true
                     group.phrase.update(job.id, speech: demo ? preview : dictionary.apply(to: preview))
                 }
-                if draft === group, group.phrase.latest == job.id, typingTimer == nil {
-                    resetDraft()
+                if drafts.current === group, group.phrase.latest == job.id, typingTimer == nil {
+                    drafts.seal()
                     await flush(group, demo: demo, failure: job.failure)
                 }
             } else if let text, !text.isEmpty {
                 group.phrase.update(job.id, speech: text)
+                debugLog.record(.firstPreview, segment: job.id)
             }
             refresh()
         }
     }
 
     private func flush(_ group: Draft, demo: Bool, failure: String?) async {
+        defer { drafts.delivered(group) }
         guard !session.cancelled else { return }
         let text = group.phrase.display.text
         if group.failed { recover(text, reason: Diagnostic.recognition.rawValue); return }
         guard !text.isEmpty else { return }
         if demo || session.closed { session.retain(text); return }
+        // A short phrase may have no intermediate preview. Show the final reading during delivery.
+        if drafts.visible === group { refresh() }
         var reason: String?
         let focus = Destination.focused(failure: &reason)
         if group.phrase.mixed && focus?.field != group.field {

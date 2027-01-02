@@ -21,6 +21,9 @@ public struct Session {
     private var lastPreview = 0
     public private(set) var listening = true
 
+    /// Smooth brief gaps between syllables without changing the phrase boundary.
+    public var hearingSpeech: Bool { !pending.isEmpty && silence < 2_560 } // 160 ms at 16 kHz
+
     public init(pauseSeconds: Double = 2, timeoutSeconds: Double = 60) {
         precondition((0.5...5).contains(pauseSeconds) && (5...600).contains(timeoutSeconds))
         pause = Int(16000 * pauseSeconds)

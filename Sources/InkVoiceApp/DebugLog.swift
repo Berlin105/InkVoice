@@ -9,6 +9,21 @@ struct DebugLog {
         case directWrite, pasteStarted, pastePosted, pasteConfirmed, pasteAssumed, pasteUnconfirmed
         case clipboardRestored, clipboardRestoreSkipped, clipboardRestoreFailed
         case holdingForFocus, focusRestored, recognitionEmpty
+        case startRequested, modelReady, firstAudio
+    }
+
+    enum Recognition: String {
+        case speechDetected, focusChecked, previewQueued, previewStarted, firstPreview
+        case finalQueued, finalStarted, finalDecoded
+    }
+
+    // Keep only the first occurrence of each milestone per segment.
+    private var lastSegment = [Recognition: Int]()
+
+    mutating func record(_ milestone: Recognition, segment: Int, now: Date = .now) {
+        guard enabled, lastSegment[milestone] != segment else { return }
+        lastSegment[milestone] = segment
+        append("\(milestone.rawValue) segment=\(segment)", now: now)
     }
 
     static var defaultURL: URL {
@@ -54,6 +69,7 @@ struct DebugLog {
                 } catch { writeFailed = true }
             }
             lines.removeAll()
+            lastSegment.removeAll()
             record(.enabled, now: now)
         }
     }

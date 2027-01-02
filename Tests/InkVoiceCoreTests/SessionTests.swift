@@ -4,6 +4,28 @@ import InkVoiceCore
 private let quiet = Array(repeating: Float(0), count: 1600)
 private let voice = Array(repeating: Float(0.25), count: 1600)
 
+@Test func speechIndicatorFollowsFramesWithoutEndingThePhrase() {
+    var session = Session()
+    let frame = [Float](repeating: 0, count: 512)
+    #expect(!session.hearingSpeech)
+    #expect(session.receive(frame, speech: true) == [.began])
+    #expect(session.hearingSpeech)
+    for _ in 0..<4 {
+        #expect(session.receive(frame, speech: false).isEmpty)
+        #expect(session.hearingSpeech)
+    }
+    #expect(session.receive(frame, speech: false).isEmpty)
+    #expect(!session.hearingSpeech)
+    #expect(session.receive(frame, speech: true).isEmpty)
+    #expect(session.hearingSpeech)
+    #expect(session.commit().count == 1)
+    #expect(!session.hearingSpeech && session.listening)
+    #expect(session.receive(frame, speech: true) == [.began])
+    #expect(session.hearingSpeech)
+    _ = session.stop()
+    #expect(!session.hearingSpeech)
+}
+
 @Test func twoIndependentTimers() {
     var session = Session()
     #expect(session.receive(voice, speech: true) == [.began])
