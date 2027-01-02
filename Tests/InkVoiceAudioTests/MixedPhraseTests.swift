@@ -79,6 +79,48 @@ import InkVoiceCore
     #expect(item.string(forType: .html) == "<b>Blue</b>")
 }
 
+@MainActor @Test func textOnlyRichPasteFollowsTypedColonAndLateSpeech() throws {
+    let text = "Blue notebook.\u{a0}\n\nSecond page.\n"
+    let rich = NSAttributedString(string: text)
+    let data = try #require(rich.rtfd(from: NSRange(location: 0, length: rich.length), documentAttributes: [:]))
+    let item = NSPasteboardItem()
+    item.setString(text, forType: .string)
+    item.setData(data, forType: .rtfd)
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true))
+    event.flags = .maskCommand
+    var phrase = MixedPhrase()
+    phrase.begin(1)
+    phrase.update(1, speech: "Please")
+    let typed = phrase.edit(": ")
+    #expect(typed)
+    let pasted = try #require(ListeningKeys.literal(event, code: 9) {
+        ListeningKeys.pasteText(from: [item])
+    })
+    let accepted = phrase.edit(pasted)
+    #expect(accepted)
+    phrase.update(1, speech: "Please review")
+    #expect(phrase.display.text == "Please review: " + text)
+    #expect(phrase.display.ranges == [NSRange(location: 13, length: 2 + text.utf16.count)])
+    #expect(item.data(forType: .rtfd) == data)
+    item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
+    #expect(ListeningKeys.pasteText(from: [item]) == nil)
+}
+
+@MainActor @Test func richPasteWithAFileStaysInTheEditor() throws {
+    let rich = NSAttributedString(string: "Caption")
+    let wrapper = try #require(rich.rtfdFileWrapper(from: NSRange(location: 0, length: rich.length),
+                                                   documentAttributes: [:]))
+    wrapper.addRegularFile(withContents: Data([1]), preferredFilename: "sample.png")
+    let item = NSPasteboardItem()
+    item.setString("Caption", forType: .string)
+    item.setData(try #require(wrapper.serializedRepresentation), forType: .rtfd)
+    #expect(ListeningKeys.pasteText(from: [item]) == nil)
+    let embedded = FileWrapper(regularFileWithContents: Data("{\\rtf1 Caption {\\pict 00}}".utf8))
+    let package = FileWrapper(directoryWithFileWrappers: ["TXT.rtf": embedded])
+    item.setData(try #require(package.serializedRepresentation), forType: .rtfd)
+    #expect(ListeningKeys.pasteText(from: [item]) == nil)
+}
+
 @MainActor @Test func pasteLeavesAttachmentsAndProtectedItemsToEditor() {
     let text = NSPasteboardItem()
     text.setString("Before", forType: .string)

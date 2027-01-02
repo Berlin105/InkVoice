@@ -10,6 +10,8 @@ struct DebugLog {
         case clipboardRestored, clipboardRestoreSkipped, clipboardRestoreFailed
         case holdingForFocus, focusRestored, recognitionEmpty
         case startRequested, modelReady, firstAudio
+        case inlinePasteText, inlinePasteTextPackage, inlinePasteNative, inlinePasteUnavailable
+        case inlinePasteChanged, inlinePasteFieldSkipped, inlinePasteAfterSeal, inlinePasteModified
     }
 
     enum Recognition: String {

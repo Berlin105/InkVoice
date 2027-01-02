@@ -1297,10 +1297,28 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func typeIntoDraft(_ event: CGEvent, code: Int64, pid: pid_t) -> Bool {
-        guard live, !session.closed, !session.paused, problem == nil,
-              let streamInUse, let draft = drafts.current, let field = draft.field, field.pid == pid,
-              !IsSecureEventInputEnabled(), field.acceptsTyping(),
-              let input = ListeningKeys.literal(event, code: code),
+        guard live, !session.closed, !session.paused, problem == nil, let streamInUse,
+              let visible = drafts.visible, let field = visible.field, field.pid == pid,
+              !IsSecureEventInputEnabled() else { return false }
+        // Keep disk writes out of the key tap. Log only the route of a pending paste.
+        func report(_ route: DebugLog.Event) {
+            guard debugLog.enabled else { return }
+            let now = Date.now
+            Task { @MainActor [weak self] in self?.debugLog.record(route, now: now) }
+        }
+        if code == 9, event.flags.contains(.maskCommand), !ListeningKeys.isPlainPaste(event, code: code) {
+            report(.inlinePasteModified)
+            return false
+        }
+        guard let draft = drafts.current else {
+            if ListeningKeys.isPlainPaste(event, code: code) { report(.inlinePasteAfterSeal) }
+            return false
+        }
+        guard field.acceptsTyping() else {
+            if ListeningKeys.isPlainPaste(event, code: code) { report(.inlinePasteFieldSkipped) }
+            return false
+        }
+        guard let input = ListeningKeys.literal(event, code: code, paste: { ListeningKeys.readPaste(report: report) }),
               draft.phrase.edit(input) else { return false }
         tracker.cancel()
         typingTimer?.cancel()

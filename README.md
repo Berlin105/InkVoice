@@ -330,7 +330,10 @@ phrases, including any recognition results still in progress.
 and its original editable field is focused, type or press **⌘V** to add
 plain text to the preview in light turquoise. Keep speaking to add words
 after it. For example, say “one two”, paste “three”, then say “four”.
-The editor receives “one two three four” in one insertion.
+The editor receives “one two three four” in one insertion. Text copied from
+a rich text editor can also offer an RTFD package. When it contains only
+the text document, InkVoice inserts the plain text, preserving line breaks
+and spaces after typed punctuation.
 
 Backspace removes the last character. Each edit restarts the phrase pause.
 Tap to insert early or use Escape to discard. The dictionary applies only
@@ -395,7 +398,10 @@ speech detection, completion of the focus check, the first preview request, the 
 the first nonempty preview and final decoding (queued, started and completed).
 A short phrase can go straight to final decoding. The log also includes insertion
 and paste confirmation, clipboard restoration outcomes and Return checks.
-It omits dictated text, app names, audio and clipboard contents.
+For ⌘V during a pending phrase, events beginning with `inlinePaste` indicate
+whether InkVoice accepted text, left the paste to the editor, or encountered
+a clipboard, timing or focus issue. The log omits dictated text, app names,
+audio and clipboard contents.
 
 Logging starts off at launch, starts a fresh file when enabled and switches
 off after five hours. The file is capped at about 256 KB. InkVoice clears it

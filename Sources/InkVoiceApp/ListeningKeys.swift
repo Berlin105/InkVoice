@@ -95,10 +95,23 @@ final class ListeningKeys {
     // Check metadata for every item before requesting any text or promised data.
     private static let nativePasteTypes: Set<NSPasteboard.PasteboardType> =
         Set(NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }).union([
-            .fileURL, .rtfd, .init("com.apple.pasteboard.promised-file-url"),
+            .fileURL, .init("com.apple.pasteboard.promised-file-url"),
             .init("com.apple.filepromise"), .init("NSFilenamesPboardType"),
             .init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType")
         ])
+
+    // Text editors can offer RTFD even when the selection has no attachments.
+    // Inspect the package in memory. Never open files or render rich text in the key tap.
+    private static func textOnlyPackage(_ item: NSPasteboardItem) -> Bool {
+        guard let data = item.data(forType: .rtfd), data.starts(with: "rtfd".utf8),
+              let package = FileWrapper(serializedRepresentation: data), package.isDirectory,
+              let files = package.fileWrappers, files.count == 1,
+              let document = files["TXT.rtf"], document.isRegularFile,
+              let contents = document.regularFileContents else { return false }
+        // Inline RTF pictures and objects need not have a separate file.
+        return contents.starts(with: "{\\rtf".utf8) &&
+            ["\\pict", "\\object", "\\NeXTGraphic"].allSatisfy { contents.range(of: Data($0.utf8)) == nil }
+    }
 
     static func pasteText(from items: [NSPasteboardItem]) -> String? {
         guard !items.isEmpty, items.allSatisfy({
@@ -107,25 +120,41 @@ final class ListeningKeys {
         var strings = [String]()
         for item in items {
             guard let text = item.string(forType: .string), !text.isEmpty,
-                  !text.contains("\u{FFFC}") else { return nil }
+                  !text.contains("\u{FFFC}"),
+                  !item.types.contains(.rtfd) || textOnlyPackage(item) else { return nil }
             strings.append(text)
         }
         return strings.joined(separator: "\n")
     }
 
-    private static func readPaste() -> String? {
+    static func readPaste(report: (DebugLog.Event) -> Void = { _ in }) -> String? {
         let board = NSPasteboard.general
         let generation = board.changeCount
-        guard let items = board.pasteboardItems, let text = pasteText(from: items),
-              board.changeCount == generation else { return nil }
+        guard let items = board.pasteboardItems, !items.isEmpty else {
+            report(.inlinePasteUnavailable)
+            return nil
+        }
+        guard let text = pasteText(from: items) else {
+            report(.inlinePasteNative)
+            return nil
+        }
+        guard board.changeCount == generation else {
+            report(.inlinePasteChanged)
+            return nil
+        }
+        report(items.contains { $0.types.contains(.rtfd) } ? .inlinePasteTextPackage : .inlinePasteText)
         return text
+    }
+
+    static func isPlainPaste(_ event: CGEvent, code: Int64) -> Bool {
+        code == 9 && event.flags.contains(.maskCommand) &&
+            event.flags.intersection([.maskShift, .maskControl, .maskAlternate, .maskSecondaryFn]).isEmpty &&
+            event.getIntegerValueField(.keyboardEventAutorepeat) == 0
     }
 
     static func literal(_ event: CGEvent, code: Int64, paste: () -> String? = { readPaste() }) -> String? {
         if code == 9, event.flags.contains(.maskCommand) {
-            guard event.flags.intersection([.maskShift, .maskControl, .maskAlternate, .maskSecondaryFn]).isEmpty,
-                  event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
-                  let text = paste(), !text.isEmpty else { return nil }
+            guard isPlainPaste(event, code: code), let text = paste(), !text.isEmpty else { return nil }
             return text
         }
         guard event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskSecondaryFn]).isEmpty
